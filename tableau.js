@@ -25,15 +25,18 @@
       const where = `${i + 1} 行目`;
       if (!m) { errors.push(`${where}は「名前: 内容」の形になっていません。`); return; }
       const k = m[1].trim().toLowerCase(), key = m[1].trim(), body = m[2];
-      if (k === 'input' || key === '入力') T.input = K.unesc(body.trim());
+      const bodyAt = (raw.length - raw.trimStart().length) + (line.length - body.length);
+      const rangeOf = (from, text) => { const pre = text.length - text.trimStart().length; return { line: i, start: bodyAt + from + pre, end: bodyAt + from + pre + text.trim().length }; };
+      if (k === 'input' || key === '入力') { T.input = K.unesc(body.trim()); T.inputSrc = rangeOf(0, body); }
       else if (k === 'constraints' || k === 'con' || key === '制約') {
         // ">>" ranks, "," leaves two neighbours unranked
         const parts = body.split(/(>>|≫|,|、)/);
-        let sep = null;
+        let sep = null, from = 0;
         for (const p of parts) {
           if (p === '>>' || p === '≫') sep = 'solid';
           else if (p === ',' || p === '、') sep = 'dash';
-          else if (p.trim()) { if (T.cons.length) T.seps.push(sep || 'solid'); T.cons.push({ name: K.unesc(p.trim()) }); sep = null; }
+          else if (p.trim()) { if (T.cons.length) T.seps.push(sep || 'solid'); T.cons.push({ name: K.unesc(p.trim()), src: rangeOf(from, p) }); sep = null; }
+          from += p.length;
         }
       } else if (k === 'weights' || k === 'weight' || key === '重み') {
         T.weights = body.split(/[\s,]+/).filter(Boolean).map(Number);
@@ -48,8 +51,9 @@
       else if (k === 'cand' || k === 'c' || k === 'candidate' || key === '候補') {
         const [main, obs] = body.split('||');
         const cells = main.split('|');
-        const form = K.unesc(cells.shift().trim());
-        T.cands.push({ form, cells: cells.map(parseCell), obs: obs !== undefined && obs.trim() !== '' ? +obs : null, line: i });
+        const formRaw = cells.shift();
+        const form = K.unesc(formRaw.trim());
+        T.cands.push({ form, src: rangeOf(0, formRaw), cells: cells.map(parseCell), obs: obs !== undefined && obs.trim() !== '' ? +obs : null, line: i });
       } else errors.push(`${where}: 「${key}」は分かりません。input、constraints、cand などで書き始めてください。`);
     });
     const n = T.cons.length;
@@ -317,10 +321,12 @@
 
     // rows
     const hits = [];
+    if (T.inputSrc) hits.push({ kind: 'text', src: T.inputSrc, x: 0, y: 0, w: col0, h: headH });
+    T.cons.forEach((c, j) => { if (c.src) hits.push({ kind: 'text', src: c.src, x: xs[j + 1], y: 0, w: colW[j], h: headH }); });
     rows.forEach((r, ri) => {
       const y0 = top0 + ri * rowH;
       if (!comparative) {
-        hits.push({ kind: 'cand', c: r.i, x: 0, y: y0, w: col0, h: rowH });
+        hits.push({ kind: 'cand', c: r.i, src: r.cand.src, x: 0, y: y0, w: col0, h: rowH });
         T.cons.forEach((_, j) => hits.push({ kind: 'cell', c: r.i, j, x: xs[j + 1], y: y0, w: colW[j], h: rowH }));
       }
       let x = padX;

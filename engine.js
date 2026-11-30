@@ -139,27 +139,39 @@
     return { label: unesc(m[1]), id: m[2] || '' };
   }
 
-  function parseTree(body) {
-    const toks = body.match(/\[|\]|[^\s\[\]]+/g) || [];
+  function parseTree(body, line, base) {
+    const toks = [];
+    const re = /\[|\]|[^\s\[\]]+/g;
+    let mm;
+    while ((mm = re.exec(body))) toks.push({ t: mm[0], at: mm.index });
+    const tk = (k) => (toks[k] ? toks[k].t : undefined);
+    // where a label sits in the source line (the id after "=" is left out)
+    const srcOf = (k, skip) => {
+      if (line === undefined) return null;
+      const raw = toks[k].t.slice(skip);
+      const len = raw.replace(/=[^=\s]+$/, '').length;
+      return { line, start: base + toks[k].at + skip, end: base + toks[k].at + skip + len, token: true };
+    };
     let p = 0;
     function node() {
       p++;
       const n = { children: [], label: '', id: '' };
-      const t = toks[p];
-      if (t && t !== '[' && t !== ']' && t[0] === '.' && t.length > 1) { Object.assign(n, splitId(t.slice(1))); p++; }
-      while (p < toks.length && toks[p] !== ']') {
-        if (toks[p] === '[') n.children.push(node());
+      const t = tk(p);
+      if (t && t !== '[' && t !== ']' && t[0] === '.' && t.length > 1) { Object.assign(n, splitId(t.slice(1))); n.src = srcOf(p, 1); p++; }
+      while (p < toks.length && tk(p) !== ']') {
+        if (tk(p) === '[') n.children.push(node());
         else {
-          const tk = toks[p++];
-          n.children.push({ leaf: true, ...(tk === '.' || tk === '_' ? { label: '', id: '' } : splitId(tk)) });
+          const k = p++;
+          const leafTok = tk(k);
+          n.children.push({ leaf: true, src: srcOf(k, 0), ...(leafTok === '.' || leafTok === '_' ? { label: '', id: '' } : splitId(leafTok)) });
         }
       }
-      if (toks[p] !== ']') throw new Error('閉じる ] が足りません');
+      if (tk(p) !== ']') throw new Error('閉じる ] が足りません');
       p++;
       if (!n.children.length) throw new Error('中身のない [ ] があります');
       return n;
     }
-    if (toks[0] !== '[') throw new Error('[ で始めてください');
+    if (tk(0) !== '[') throw new Error('[ で始めてください');
     const root = node();
     if (p < toks.length) throw new Error('] のあとに余分な文字があります');
     return root;
@@ -203,9 +215,11 @@
         cur.newRow = true;
         return;
       }
+      const lead = raw.length - raw.trimStart().length;
       const a = line.match(OP_RE);
       if (a) {
-        const op = { sym: OP_NORM[a[1]] || a[1], text: a[2] };
+        const at = lead + line.length - a[2].length;
+        const op = { sym: OP_NORM[a[1]] || a[1], text: a[2], src: { line: i, start: at, end: at + a[2].length } };
         if (isEmptyFrame(cur)) cur.arrow = op;
         else { frames.push(cur); const opts = cur.opts; cur = newFrame(op); cur.opts = new Set(opts); }
         return;
@@ -216,10 +230,12 @@
       const k = key.toLowerCase();
       const body = m[2];
       const where = `${i + 1} 行目`;
-      if (k === 'label' || key === '番号') cur.label = body.trim();
-      else if (k === 'gloss' || key === '語釈') cur.gloss = body.trim();
+      const bodyAt = lead + (line.length - body.length);
+      const range = () => { const pre = body.length - body.trimStart().length; return { line: i, start: bodyAt + pre, end: bodyAt + pre + body.trim().length }; };
+      if (k === 'label' || key === '番号') { cur.label = body.trim(); cur.labelSrc = range(); }
+      else if (k === 'gloss' || key === '語釈') { cur.gloss = body.trim(); cur.glossSrc = range(); }
       else if (k === 'link' || key === '連結') cur.linkLines.push({ line: i, body });
-      else if (k === 'form' || k === 'text' || key === '語形') cur.rows.push({ kind: 'text', text: unesc(body.trim()) });
+      else if (k === 'form' || k === 'text' || key === '語形') cur.rows.push({ kind: 'text', text: unesc(body.trim()), src: range() });
       else if (k === 'option' || k === 'options' || key === '設定') body.split(/[\s,]+/).filter(Boolean).forEach((w) => cur.opts.add(w.toLowerCase()));
       else if (/^grid(\s|$)/i.test(key) || /^格子(\s|$)/.test(key)) {
         const label = key.replace(/^(grid|格子)\s*/i, '');
@@ -233,11 +249,11 @@
         } else block.rows.push({ label, cols: row.cols, line: i });
       } else if (/^tree(-below|\s+below)?$/i.test(key) || key === '樹形' || key === '樹形下') {
         try {
-          const root = parseTree(body);
+          const root = parseTree(body, i, bodyAt);
           cur.rows.push({ kind: 'tree', root, below: /below|下/.test(key), line: i });
         } catch (e) { errors.push(`${where}の樹形: ${e.message}`); }
       } else {
-        const all = tokenize(body, i, (raw.length - raw.trimStart().length) + (line.length - body.length));
+        const all = tokenize(body, i, bodyAt);
         const t = { name: key, line: i, all, elems: all.filter((e) => !e.isBracket) };
         cur.tiers.push(t);
         cur.rows.push({ kind: 'tier', tier: t, ti: cur.tiers.length - 1 });
@@ -267,7 +283,7 @@
       // a tree on its own: its leaves become the words of a tier under it
       if (c < 0 && r.kind === 'tree') {
         const leaves = leavesOf(r.root);
-        const all = leaves.map((l) => parseElem({ text: l.label || '_' }));
+        const all = leaves.map((l) => parseElem({ text: l.label || '_', src: l.label ? l.src : null }));
         leaves.forEach((l) => { l.label = ''; });
         const t = { name: '葉', line: r.line, all, elems: all.filter((e) => !e.isBracket), fromLeaves: true };
         f.tiers.push(t);
@@ -739,7 +755,11 @@
     {
       const xs = T.flatMap((t) => t.elems.map((e) => e.x));
       const cx = xs.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : 0;
-      for (const r of f.rows) if (r.kind === 'text' && r.text) items.push(textItem(cx - r.m.w / 2, r.base, S, r.text));
+      for (const r of f.rows) {
+        if (r.kind !== 'text' || !r.text) continue;
+        items.push(textItem(cx - r.m.w / 2, r.base, S, r.text));
+        hits.push({ kind: 'text', src: r.src, x: cx - r.m.w / 2, y: r.base - r.m.asc, w: r.m.w, h: r.m.asc + r.m.desc });
+      }
     }
 
     // ---- tier items
@@ -767,7 +787,13 @@
     const elTop = (t, e) => (e.star ? e.starTop - pad * 1.6 : e.circle ? e.cy - e.ry - pad * 0.6 : t.base - t.asc - pad);
     const elBottom = (t, e) => (e.circle ? e.cy + e.ry + pad * 0.6 : t.base + t.desc + pad);
 
-    const pushLine = (x1, y1, x2, y2, style, w) => {
+    // a line that can be clicked keeps a hit along it; its ends are stored relative to the hit's box
+    const lineHit = (x1, y1, x2, y2, info) => {
+      const x = Math.min(x1, x2), y = Math.min(y1, y2);
+      hits.push({ ...info, x, y, w: Math.abs(x2 - x1), h: Math.abs(y2 - y1), lx1: x1 - x, ly1: y1 - y, lx2: x2 - x, ly2: y2 - y });
+    };
+    const pushLine = (x1, y1, x2, y2, style, w, info) => {
+      if (info) lineHit(x1, y1, x2, y2, info);
       let dash = null;
       if (style === '~') dash = [S * 0.16, S * 0.11];
       else if (style === '.') dash = [0.01, Math.max(w * 2.6, S * 0.1)];
@@ -781,13 +807,13 @@
     };
 
     // tier-to-tier links
-    for (const l of f.links) {
+    f.links.forEach((l, li) => {
       const A = T[l.ta], B = T[l.tb];
       const ea = A.elems[l.ia], eb = B.elems[l.ib];
       const aAbove = A.base <= B.base;
       const [U, eu, D, ed] = aAbove ? [A, ea, B, eb] : [B, eb, A, ea];
-      pushLine(eu.x, elBottom(U, eu), ed.x, elTop(D, ed), l.style, lw);
-    }
+      pushLine(eu.x, elBottom(U, eu), ed.x, elTop(D, ed), l.style, lw, { kind: 'link', li });
+    });
 
     // ---- grid items
     const labelsRight = f.opts.has('labels-right') || f.opts.has('right');
@@ -858,6 +884,7 @@
           if (n.label) {
             const li = labelItems(o, splitStrike(n.label), n.x, leafBase, nodeLabelSize, S, lw);
             items.push(...li.items);
+            if (n.src) hits.push({ kind: 'text', src: n.src, x: li.items[0].x, y: leafBase - li.m.asc, w: li.m.w, h: li.m.asc + li.m.desc });
             const m = li.m;
             n.top = leafBase - m.asc - pad * 0.7; n.bottom = leafBase + m.desc + pad * 0.7;
           } else {
@@ -873,6 +900,7 @@
             const bl = cy + (m0.asc - m0.desc) / 2;
             const li = labelItems(o, splitStrike(n.label), n.x, bl, nodeLabelSize, S, lw);
             items.push(...li.items);
+            if (n.src) hits.push({ kind: 'text', src: n.src, x: li.items[0].x, y: bl - li.m.asc, w: li.m.w, h: li.m.asc + li.m.desc });
             const m = li.m;
             n.top = bl - m.asc - pad * 0.7; n.bottom = bl + m.desc + pad * 0.7;
           } else { n.top = cy; n.bottom = cy; }
@@ -891,12 +919,12 @@
     }
 
     // tone (or any tier element) linked to a tree node or a bracket
-    for (const l of f.nodeLinks) {
+    f.nodeLinks.forEach((l, ni) => {
       const t = T[l.ta], e = t.elems[l.ia], a = nodeAnchor.get(l.id);
-      if (!a) continue;
-      if (t.base < a.top) pushLine(e.x, elBottom(t, e), a.x, a.top, l.style, lw);
-      else pushLine(e.x, elTop(t, e), a.x, a.bottom, l.style, lw);
-    }
+      if (!a) return;
+      if (t.base < a.top) pushLine(e.x, elBottom(t, e), a.x, a.top, l.style, lw, { kind: 'nlink', ni });
+      else pushLine(e.x, elTop(t, e), a.x, a.bottom, l.style, lw, { kind: 'nlink', ni });
+    });
 
     const b = bounds(items, o);
     for (const h of hits) { b.x0 = Math.min(b.x0, h.x); b.x1 = Math.max(b.x1, h.x + h.w); }
@@ -934,7 +962,8 @@
   // ---------------------------------------------------------------- layout: all frames
 
   // a relation between two forms: an arrow or a symbol such as > = ≠, with an optional caption above
-  function drawOp(o, items, op, x, mid) {
+  function drawOp(o, items, op, x, mid, hits) {
+    const x00 = x;
     const S = o.size;
     const sym = op && op.sym ? op.sym : '→';
     const cap = op && op.text ? runsOf(op.text) : null;
@@ -953,6 +982,7 @@
       if (A.dir === 1 || A.dir === 2) headAt(ax1, 1);
       if (A.dir === -1 || A.dir === 2) headAt(ax0, -1);
       if (cap) items.push({ type: 'text', x: (ax0 + ax1) / 2 - cm.w / 2, y: mid - S * 0.3, size: capSize, runs: cap });
+      if (hits && op && op.src) hits.push({ kind: 'text', src: op.src, caption: true, x: ax0, y: mid - S * 0.75, w: ax1 - ax0, h: S * 0.95 });
       return ax1 + S * 0.7;
     }
     const gs = S * 1.05;
@@ -961,6 +991,8 @@
     const cx = x + S * 0.2 + w / 2;
     items.push(textItem(cx - g.w / 2, mid + (g.asc - g.desc) / 2, gs, sym));
     if (cap) items.push({ type: 'text', x: cx - cm.w / 2, y: mid - g.asc / 2 - S * 0.3, size: capSize, runs: cap });
+    if (hits && op && op.src) hits.push({ kind: 'text', src: op.src, caption: true, x: cx - w / 2, y: mid - g.asc / 2 - S * 0.75, w, h: g.asc + S * 0.75 });
+    void x00;
     return x + S * 0.4 + w;
   }
 
@@ -993,11 +1025,12 @@
     let x = 0;
     frames.forEach(({ f, fi }, k) => {
       const lay = L[k];
-      if (k > 0 || f.arrow) x = drawOp(o, items, f.arrow, k > 0 ? x : x - S * 0.5, mid);
+      if (k > 0 || f.arrow) x = drawOp(o, items, f.arrow, k > 0 ? x : x - S * 0.5, mid, hits);
       if (f.label) {
         const runs = runsOf(f.label);
         const m = measureRuns(o, runs, S);
         items.push({ type: 'text', x, y: mid + (m.asc - m.desc) / 2, size: S, runs });
+        if (f.labelSrc) hits.push({ kind: 'text', src: f.labelSrc, x, y: mid + (m.asc - m.desc) / 2 - m.asc, w: m.w, h: m.asc + m.desc });
         x += m.w + S * 0.7;
       }
       const dx = x - lay.x0;
@@ -1010,6 +1043,7 @@
       if (g) {
         const gx = center - g.m.w / 2;
         items.push({ type: 'text', x: gx, y: glossY, size: glossSize, runs: g.runs });
+        if (f.glossSrc) hits.push({ kind: 'text', src: f.glossSrc, x: gx, y: glossY - g.m.asc, w: g.m.w, h: g.m.asc + g.m.desc });
         right = Math.max(right, gx + g.m.w);
       }
       x = right;
@@ -1090,8 +1124,13 @@
     s += '</g>';
     if (extra.hits && lay.hits && lay.hits.length) {
       s += '<g class="hits">';
+      // lines first, so the boxes of the elements they join stay on top
       lay.hits.forEach((h, k) => {
-        if (h.kind === 'origin') return;
+        if (h.kind !== 'link' && h.kind !== 'nlink') return;
+        s += `<line class="hit hit-link" data-h="${k}" x1="${n(h.x + h.lx1)}" y1="${n(h.y + h.ly1)}" x2="${n(h.x + h.lx2)}" y2="${n(h.y + h.ly2)}" stroke-width="${n(Math.max(8, o.size * 0.4))}"/>`;
+      });
+      lay.hits.forEach((h, k) => {
+        if (h.kind === 'origin' || h.kind === 'link' || h.kind === 'nlink') return;
         const p = h.kind === 'cell' || h.kind === 'cand' ? 0 : 3;
         s += `<rect class="hit hit-${h.kind || 'el'}" data-h="${k}" x="${n(h.x - p)}" y="${n(h.y - p)}" width="${n(h.w + 2 * p)}" height="${n(h.h + 2 * p)}" rx="${p}"/>`;
       });

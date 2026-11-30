@@ -200,6 +200,18 @@ label.inline { display: inline-flex; flex-direction: row; align-items: center; g
 .hit-el, .hit-vowel { cursor: grab; }
 .hit-el:active, .hit-vowel:active { cursor: grabbing; }
 .hit-cell:hover, .hit-cand:hover { fill: rgba(45, 74, 156, 0.08); }
+.hit-link { stroke: transparent; fill: none; stroke-linecap: round; cursor: pointer; }
+.hit-link:hover { stroke: rgba(45, 74, 156, 0.18); }
+.hit-text { cursor: text; }
+.hit-text:hover { fill: rgba(45, 74, 156, 0.06); }
+.small-btn { padding: 0.25rem 0.6rem; font-size: 13px; }
+.field-head { flex-wrap: wrap; }
+.field-head label { margin-right: auto; }
+
+/* a wide text box: the editor takes the whole width, the figure goes below it */
+body.wide-editor .workspace { grid-template-columns: 1fr; }
+body.wide-editor .stage { position: static; }
+body.wide-editor textarea { min-height: 55vh; font-size: 16px; }
 .inline-edit {
   position: absolute;
   transform: translate(-50%, -50%);

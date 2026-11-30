@@ -683,7 +683,7 @@ intended: b`,
   };
 
   // ---- association diagrams, grids, trees: links, nudges, text
-  const CYCLE = [null, '-', '~', 'x'];
+  // two clicks on elements of different tiers join them with a solid line; clicking a line changes its kind
   function clickElement(hit) {
     if (!selected || selected.f !== hit.f || selected.t === hit.t) {
       selected = (selected && selected.f === hit.f && selected.t === hit.t && selected.i === hit.i) ? null : hit;
@@ -692,15 +692,28 @@ intended: b`,
     }
     let a = selected, b = hit;
     if (a.t > b.t) [a, b] = [b, a];
+    selected = null;
     const f = current.parsed.frames[hit.f];
-    const idx = f.links.findIndex((l) => l.ta === a.t && l.ia === a.i && l.tb === b.t && l.ib === b.i);
-    const now = idx >= 0 ? f.links[idx].style : null;
-    const next = CYCLE[(Math.max(0, CYCLE.indexOf(now)) + 1) % CYCLE.length];
-    if (idx >= 0 && !next) f.links.splice(idx, 1);
-    else if (idx >= 0) f.links[idx].style = next;
-    else f.links.push({ ta: a.t, ia: a.i, tb: b.t, ib: b.i, style: '-' });
+    const exists = f.links.some((l) => l.ta === a.t && l.ia === a.i && l.tb === b.t && l.ib === b.i);
+    if (exists) { markSelection(); flash('もうつながっています。線をクリックすると種類が変わります。'); return; }
+    f.links.push({ ta: a.t, ia: a.i, tb: b.t, ib: b.i, style: '-' });
     rewriteLinks(f);
     render();
+  }
+
+  const LINE_CYCLE = ['-', '~', '.', 'x', null];
+  const LINE_NAMES = { '-': '実線', '~': '破線', '.': '点線', x: '切断', null: 'なし' };
+  function clickLine(h) {
+    const f = current.parsed.frames[h.f];
+    const list = h.kind === 'link' ? f.links : f.nodeLinks;
+    const k = h.kind === 'link' ? h.li : h.ni;
+    const l = list[k];
+    if (!l) return;
+    const next = LINE_CYCLE[(LINE_CYCLE.indexOf(l.style) + 1) % LINE_CYCLE.length];
+    if (next) l.style = next; else list.splice(k, 1);
+    rewriteLinks(f);
+    render();
+    flash(`線を${LINE_NAMES[next]}にしました。`);
   }
 
   const stripDx = (tok) => tok.replace(/@[+-]?\d*\.?\d+$/, '');
@@ -806,14 +819,15 @@ intended: b`,
     const d = drag;
     drag = null;
     if (d.moved) { flash(d.kind === 'vowel' ? '母音の位置を書き換えました。' : '位置の補正を書き込みました。'); return; }
-    if (d.kind === 'el') {
-      // wait a moment: the second press of a double click cancels the click
+    // wait a moment before acting on a click: the second press of a double click cancels it
+    const later = (fn) => {
       if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; return; }
-      const hit = { f: d.h.f, t: d.h.t, i: d.h.i };
-      clickTimer = setTimeout(() => { clickTimer = null; clickElement(hit); }, 240);
-    }
+      clickTimer = setTimeout(() => { clickTimer = null; fn(); }, 240);
+    };
+    if (d.kind === 'el') { const hit = { f: d.h.f, t: d.h.t, i: d.h.i }; later(() => clickElement(hit)); }
+    else if (d.kind === 'link' || d.kind === 'nlink') clickLine(d.h);
     else if (d.kind === 'cell') { changeViolation(d.h.c, d.h.j, d.shift ? -1 : 1); render(); }
-    else if (d.kind === 'cand') { setIntended(d.h.c); render(); }
+    else if (d.kind === 'cand') later(() => { setIntended(d.h.c); render(); });
   };
   el.preview.addEventListener('pointerup', endDrag);
   el.preview.addEventListener('pointercancel', () => { drag = null; });
@@ -827,25 +841,34 @@ intended: b`,
     render();
   });
 
-  // double click an element to change its text in place
+  // double click an element, a label, a gloss, a caption, a node name … to change its text in place
   let editing = null;
+  function sourceOf(h) {
+    if (kindOf(h) === 'el') {
+      const e = elemOf(h);
+      return e && e.src ? { ...e.src, element: true } : null;
+    }
+    return h.src || null;
+  }
   el.preview.addEventListener('dblclick', (ev) => {
     // pointer capture sends the event to the preview itself, so look up what is under the pointer
-    const under = document.elementsFromPoint(ev.clientX, ev.clientY).find((n) => n.classList && n.classList.contains('hit'));
+    const under = document.elementsFromPoint(ev.clientX, ev.clientY).find((n) => n.classList && n.classList.contains('hit') && !n.classList.contains('hit-link'));
     const hit = hitOf(under);
-    if (!hit || kindOf(hit.h) !== 'el') return;
-    const e = elemOf(hit.h);
-    if (!e || !e.src) return;
+    if (!hit) return;
+    const src = sourceOf(hit.h);
+    if (!src) return;
+    if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; }
     const lines = el.src.value.split(/\r?\n/);
-    const tok = lines[e.src.line].slice(e.src.start, e.src.end);
-    const base = stripDx(tok), dx = tok.slice(base.length);
+    const tok = lines[src.line].slice(src.start, src.end);
+    const base = src.element ? stripDx(tok) : tok, tail = tok.slice(base.length);
     const rc = hit.r.getBoundingClientRect(), pc = el.preview.getBoundingClientRect();
     const input = document.createElement('input');
     input.className = 'inline-edit';
     input.value = base;
-    input.setAttribute('aria-label', '要素の文字');
+    input.setAttribute('aria-label', '文字を直す');
     input.style.left = `${rc.left - pc.left + rc.width / 2}px`;
     input.style.top = `${rc.top - pc.top + rc.height / 2}px`;
+    input.size = Math.max(6, base.length + 2);
     el.preview.appendChild(input);
     editing = input;
     selected = null;
@@ -853,12 +876,15 @@ intended: b`,
     const finish = (commit) => {
       if (!editing) return;
       editing = null;
-      const v = input.value.trim();
+      let v = input.value.trim();
       input.remove();
-      if (commit && v && v !== base) {
+      if (commit && v !== base && (v || !src.element)) {
+        if (src.element) v = v.replace(/\s+/g, '_');
+        if (src.token) v = v.replace(/\s+/g, '');
+        if (src.start === src.end && v) v = ' ' + v; // a new caption after an arrow
         const L = el.src.value.split(/\r?\n/);
-        const line = L[e.src.line];
-        L[e.src.line] = line.slice(0, e.src.start) + v.replace(/\s+/g, '_') + dx + line.slice(e.src.end);
+        const line = L[src.line];
+        L[src.line] = line.slice(0, src.start) + v + tail + line.slice(src.end);
         el.src.value = L.join('\n');
         flash('文字を書き換えました。');
       }
@@ -975,6 +1001,15 @@ intended: b`,
   let timer;
   el.src.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 120); });
   el.combos.addEventListener('change', () => { fillExamples(); save(); });
+  const wideBtn = $('#wide');
+  wideBtn.addEventListener('click', () => {
+    const on = document.body.classList.toggle('wide-editor');
+    wideBtn.textContent = on ? '入力欄を戻す' : '入力欄を広げる';
+    wideBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    try { localStorage.setItem('phonologist-wide', on ? '1' : ''); } catch (e) { /* private mode */ }
+    if (on) el.src.focus();
+  });
+  try { if (localStorage.getItem('phonologist-wide')) wideBtn.click(); } catch (e) { /* private mode */ }
   for (const k of ['latin', 'ja', 'size', 'tier', 'gap', 'lw', 'ink', 'transparent', 'scale', 'embed']) {
     el[k].addEventListener('input', () => { showOutputs(); render(); });
   }

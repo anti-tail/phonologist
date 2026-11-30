@@ -68,13 +68,15 @@
       const where = `${i + 1} 行目`;
       if (!m) { errors.push(`${where}は「名前: 内容」の形になっていません。`); return; }
       const key = K.unesc(m[1].trim()), k = key.toLowerCase(), body = m[2].trim();
+      const at = (raw.length - raw.trimStart().length) + (line.length - m[2].length) + (m[2].length - m[2].trimStart().length);
+      const range = { line: i, start: at, end: at + body.length };
       if (k === 'chart' || k === 'shape' || key === '図') {
         const s = body.toLowerCase();
         if (!SHAPES.includes(s)) errors.push(`${where}: 図の形は ${SHAPES.join(' / ')} のどれかです。`);
         else P.shape = s;
       } else if (k === 'option' || k === 'options' || key === '設定') body.split(/[\s,]+/).filter(Boolean).forEach((w) => P.opts.add(w.toLowerCase()));
-      else if (k === 'title' || key === '題') P.title = body;
-      else if (k === 'caption' || k === 'gloss' || key === '注') P.caption = body;
+      else if (k === 'title' || key === '題') { P.title = body; P.titleSrc = range; }
+      else if (k === 'caption' || k === 'gloss' || key === '注') { P.caption = body; P.captionSrc = range; }
       else if (k === 'vowels' || key === '母音') {
         for (const sym of body.split(/\s+/).filter(Boolean).map(K.unesc)) {
           const { base, marks } = analyse(sym);
@@ -239,7 +241,7 @@
     }
 
     drawArrows(P, items, pos, o);
-    caption(P, items, o, W);
+    caption(P, items, o, W, hits);
     hits.push({ kind: 'origin', x: 0, y: 0, w: 0, h: 0 });
     const lay = K.finish(items, hits, o);
     lay.meta = { shape: P.shape, W, H };
@@ -268,18 +270,20 @@
     }
   }
 
-  function caption(P, items, o, W) {
+  function caption(P, items, o, W, hits) {
     const S = o.size;
     if (P.title) {
       const runs = K.runsOf(P.title);
       const m = K.measureRuns(o, runs, S * 0.8);
       items.push({ type: 'text', x: W / 2 - m.w / 2, y: -S * 1.9, size: S * 0.8, runs });
+      if (hits && P.titleSrc) hits.push({ kind: 'text', src: P.titleSrc, x: W / 2 - m.w / 2, y: -S * 1.9 - m.asc, w: m.w, h: m.asc + m.desc });
     }
     if (P.caption) {
       const b = K.bounds(items, o);
       const runs = K.runsOf(P.caption);
       const m = K.measureRuns(o, runs, S * 0.75);
       items.push({ type: 'text', x: (b.x0 + b.x1) / 2 - m.w / 2, y: b.y1 + S * 0.8 + m.asc, size: S * 0.75, runs });
+      if (hits && P.captionSrc) hits.push({ kind: 'text', src: P.captionSrc, x: (b.x0 + b.x1) / 2 - m.w / 2, y: b.y1 + S * 0.8, w: m.w, h: m.asc + m.desc });
     }
   }
 
@@ -337,7 +341,7 @@
       hits.push({ kind: 'vowel', sym: v.sym, x: x - r * 2, y: y - S * 0.15 - m.asc, w: tx + m.w - x + r * 2, h: m.asc + S * 0.4 });
     }
     drawArrows(P, items, pos, o);
-    caption(P, items, o, W);
+    caption(P, items, o, W, hits);
     hits.push({ kind: 'origin', x: 0, y: 0, w: 0, h: 0 });
     const lay = K.finish(items, hits, o);
     lay.meta = { shape: 'formant', W, H, f1lo, f1hi, f2lo, f2hi, useBark };
