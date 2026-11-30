@@ -157,7 +157,44 @@ link: T1-@ap T2-@ap`,
 
   // the association, grid and tree tabs share one engine; each has its own examples
   const byTitle = (t) => EXAMPLES.find((e) => e.title === t);
-  const AUTO_EXAMPLES = ['東京方言の頭高型', '語頭の低下と平板型', '中高型 こころ', '音調の広がり', '切断と浮遊音調', '再建形', '変化の過程', '3 層の表示'].map(byTitle);
+  EXAMPLES.push({
+    title: '代償延長',
+    src: `# ~σ~ は消えた節点。x で連結を切り、~ の破線でつなぎ直します
+label: (1)
+σ: σ σ σ
+μ: μ μ μ
+S: ta ka a
+link: 1-1 2-2 3-3
+link: μ1-S1 μ2-S2 μ3-S3
+gloss: 基底形
+-> 音節の削除
+σ: σ σ ~σ~
+μ: μ μ μ
+S: ta ka a
+link: 1-1 2-2 3x3
+link: μ1-S1 μ2-S2 μ3-S3
+-> つなぎ直し
+σ: σ σ ~σ~
+μ: μ μ μ
+S: ta ka a
+link: 1-1 2-2 2~3 3x3
+link: μ1-S1 μ2-S2 μ3-S3
+->
+σ: σ σ
+μ: μ μ μ
+S: ta ka a
+link: 1-1 2-2,3
+link: μ1-S1 μ2-S2 μ3-S3
+gloss: 表層形`,
+  });
+  EXAMPLES.push({
+    title: '樹形での代償延長',
+    src: `# 樹形の節点も ~σ~ で消えた節点として描けます
+tree: [.ω [.σ ta ] [.σ ka ] [.~σ~ a ] ]
+->
+tree: [.ω [.σ ta ] [.σ ka a ] ]`,
+  });
+  const AUTO_EXAMPLES = ['東京方言の頭高型', '語頭の低下と平板型', '中高型 こころ', '音調の広がり', '切断と浮遊音調', '再建形', '変化の過程', '3 層の表示', '代償延長'].map(byTitle);
   const GRID_EXAMPLES = [
     byTitle('括弧つき格子 Halle & Idsardi 式'),
     byTitle('格子を列の高さで書く'),
@@ -206,6 +243,7 @@ S: ta ka sa ki`,
 tree-below: [ [.w s w ] [.s s w ] ]`,
     },
     byTitle('韻律範疇の樹形'),
+    byTitle('樹形での代償延長'),
   ];
   const COMBO_EXAMPLES = ['格子と s/w の樹形 Liberman & Prince 式', '格子と声調層', '括弧つき範疇と声調の多重連結', '樹形の節点に音調をつなぐ'].map(byTitle);
 

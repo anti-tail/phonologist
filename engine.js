@@ -27,6 +27,9 @@
     const b = t.match(/^([\[\]])(?:_([^=\s]+))?(?:=(\S+))?$/);
     if (b) return { isBracket: true, text: b[1], open: b[1] === '[', sub: b[2] || '', id: b[3] || '' };
     if (t === '_') { e.empty = true; e.text = ''; return e; }
+    // ~σ~ : a deleted node, drawn with a slash through it
+    const del = t.match(/^~(.+)~$/);
+    if (del) { e.strike = true; t = del[1]; }
     if (t.length > 1 && t[0] === '*') { e.star = true; t = t.slice(1); }
     const c = t.match(/^\((.+)\)$/);
     if (c) { e.circle = true; t = c[1]; }
@@ -399,6 +402,15 @@
 
   const textItem = (x, y, size, text, italic) => ({ type: 'text', x, y, size, runs: [{ text, italic: !!italic }] });
 
+  // a slash through a deleted element, from lower left to upper right
+  const strikeItem = (cx, top, bottom, w, S, lw) => ({
+    type: 'line', x1: cx - w / 2 - S * 0.12, y1: bottom + S * 0.08, x2: cx + w / 2 + S * 0.12, y2: top - S * 0.08, w: lw,
+  });
+  function splitStrike(label) {
+    const m = label.match(/^~(.+)~$/);
+    return m ? { label: m[1], strike: true } : { label, strike: false };
+  }
+
   // a bracket glyph with an optional subscript label; returns its width
   function bracketBox(o, b, sub, S) {
     const g = measure(o, b, S, false);
@@ -494,14 +506,18 @@
     const placeTier = (ti, ref, withNodes) => {
       const t = T[ti];
       const els = t.elems;
+      // a dashed line (~) is an association being added: it moves an element only if nothing else holds it
       const sums = els.map(() => ({ s: 0, n: 0 }));
+      const newSums = els.map(() => ({ s: 0, n: 0 }));
       for (const l of f.links) {
         let mine, other;
         if (l.ta === ti && placed.has(l.tb)) { mine = l.ia; other = T[l.tb].elems[l.ib]; }
         else if (l.tb === ti && placed.has(l.ta)) { mine = l.ib; other = T[l.ta].elems[l.ia]; }
         else continue;
-        sums[mine].s += other.x; sums[mine].n++;
+        const into = l.style === '~' ? newSums : sums;
+        into[mine].s += other.x; into[mine].n++;
       }
+      sums.forEach((x, i) => { if (!x.n && newSums[i].n) sums[i] = newSums[i]; });
       if (withNodes) {
         for (const l of f.nodeLinks) {
           if (l.ta !== ti || !nodeX.has(l.id)) continue;
@@ -673,6 +689,7 @@
       });
       t.elems.forEach((e, ei) => {
         if (!e.empty) items.push(textItem(e.x - (e.w - e.pre) / 2 - e.pre, t.base, S, e.text));
+        if (e.strike) items.push(strikeItem(e.x, t.base - e.asc, t.base + e.desc, e.w, S, lw));
         if (e.circle) {
           e.cy = t.base + (e.desc - e.asc) / 2;
           items.push({ type: 'ellipse', cx: e.x, cy: e.cy, rx: e.rx, ry: e.ry });
@@ -779,8 +796,10 @@
       const draw = (n) => {
         if (n.leaf) {
           if (n.label) {
-            const m = measure(o, n.label, nodeLabelSize, false);
-            items.push(textItem(n.x - m.w / 2, leafBase, nodeLabelSize, n.label));
+            const sl = splitStrike(n.label);
+            const m = measure(o, sl.label, nodeLabelSize, false);
+            items.push(textItem(n.x - m.w / 2, leafBase, nodeLabelSize, sl.label));
+            if (sl.strike) items.push(strikeItem(n.x, leafBase - m.asc, leafBase + m.desc, m.w, S, lw));
             n.top = leafBase - m.asc - pad * 0.7; n.bottom = leafBase + m.desc + pad * 0.7;
           } else {
             const e = t.elems[leavesOf(r.root).indexOf(n)];
@@ -791,9 +810,11 @@
         } else {
           const cy = yAt(n.h);
           if (n.label) {
-            const m = measure(o, n.label, nodeLabelSize, false);
+            const sl = splitStrike(n.label);
+            const m = measure(o, sl.label, nodeLabelSize, false);
             const bl = cy + (m.asc - m.desc) / 2;
-            items.push(textItem(n.x - m.w / 2, bl, nodeLabelSize, n.label));
+            items.push(textItem(n.x - m.w / 2, bl, nodeLabelSize, sl.label));
+            if (sl.strike) items.push(strikeItem(n.x, bl - m.asc, bl + m.desc, m.w, S, lw));
             n.top = bl - m.asc - pad * 0.7; n.bottom = bl + m.desc + pad * 0.7;
           } else { n.top = cy; n.bottom = cy; }
           n.children.forEach(draw);
