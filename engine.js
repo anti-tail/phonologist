@@ -24,8 +24,8 @@
     if (tok.quoted) return e;
     let t = tok.text;
     // inline labelled bracket: [  ]  [_α  ]_α  [_α=id
-    const b = t.match(/^([\[\]])(?:_([^=\s]+))?(?:=(\S+))?$/);
-    if (b) return { isBracket: true, text: b[1], open: b[1] === '[', sub: b[2] || '', id: b[3] || '' };
+    const b = t.match(/^([\[\]()])(?:_([^=\s]+))?(?:=(\S+))?$/);
+    if (b) return { isBracket: true, text: b[1], open: b[1] === '[' || b[1] === '(', sub: b[2] || '', id: b[3] || '' };
     if (t === '_') { e.empty = true; e.text = ''; return e; }
     // ~σ~ : a deleted node, drawn with a slash through it
     const del = t.match(/^~(.+)~$/);
@@ -37,12 +37,43 @@
     return e;
   }
 
+  // foot parentheses written against an element, "(σ" "σ)" "σ)_F", become brackets of their own;
+  // a whole "(H)" is still a circled element, and "(~σ~)" is a deleted node in parentheses
+  const balanced = (t) => {
+    let d = 0;
+    for (let i = 0; i < t.length; i++) {
+      if (t[i] === '\\') { i++; continue; }
+      if (t[i] === '(') d++;
+      else if (t[i] === ')') { d--; if (d < 0) return false; }
+    }
+    return d === 0;
+  };
+  function splitParens(t) {
+    if (/^\([^()]+\)$/.test(t) && !/^\(~.+~\)$/.test(t)) return [t];
+    const pre = [], post = [];
+    let core = t, sub = '';
+    const tail = core.match(/(\)+)(?:_([^\s()]+))?$/);
+    if (tail && core[core.length - tail[0].length - 1] !== '\\') {
+      const rest = core.slice(0, core.length - tail[0].length);
+      const lead = rest.match(/^\(+/);
+      const inner = lead ? rest.slice(lead[0].length) : rest;
+      if (balanced(inner) || !inner) { core = rest; sub = tail[2] || ''; for (let k = 0; k < tail[1].length; k++) post.push(')'); }
+    }
+    const lead = core.match(/^\(+/);
+    if (lead && balanced(core.slice(lead[0].length))) { for (let k = 0; k < lead[0].length; k++) pre.push('('); core = core.slice(lead[0].length); }
+    const out = pre.map(() => '(');
+    if (core) out.push(core);
+    post.forEach((b, k) => out.push(k === post.length - 1 && sub ? ')_' + sub : ')'));
+    return out;
+  }
+
   function tokenize(body) {
     const out = [];
     const re = /"((?:[^"\\]|\\.)*)"|((?:\\.|\S)+)/g;
     let m;
     while ((m = re.exec(body))) {
-      out.push(m[1] !== undefined ? { text: m[1], quoted: true } : { text: m[2] });
+      if (m[1] !== undefined) out.push({ text: m[1], quoted: true });
+      else for (const t of splitParens(m[2])) out.push({ text: t });
     }
     return out.map(parseElem);
   }
@@ -406,9 +437,24 @@
   const strikeItem = (cx, top, bottom, w, S, lw) => ({
     type: 'line', x1: cx - w / 2 - S * 0.12, y1: bottom + S * 0.08, x2: cx + w / 2 + S * 0.12, y2: top - S * 0.08, w: lw,
   });
+  // a tree label may carry foot parentheses around it, and ~…~ for a deleted node: "(~σ~)" "~σ~)"
   function splitStrike(label) {
-    const m = label.match(/^~(.+)~$/);
-    return m ? { label: m[1], strike: true } : { label, strike: false };
+    const p = label.match(/^(\(*)(.*?)(\)*)$/);
+    const pre = p[1], post = p[3];
+    const m = p[2].match(/^~(.+)~$/);
+    if (!p[2]) return { pre: '', core: label, post: '', strike: false, label };
+    return m ? { pre, core: m[1], post, strike: true, label: pre + m[1] + post } : { pre, core: p[2], post, strike: false, label };
+  }
+  // the text of a tree label and, for a deleted node, a slash over its core only
+  function labelItems(o, sl, x, base, size, S, lw) {
+    const out = [];
+    const m = measure(o, sl.label, size, false);
+    const pw = sl.pre ? measure(o, sl.pre, size, false).w : 0;
+    const c = measure(o, sl.core, size, false);
+    const x0 = x - pw - c.w / 2; // the symbol itself sits on the line, the parentheses hang outside
+    out.push(textItem(x0, base, size, sl.label));
+    if (sl.strike) out.push(strikeItem(x, base - c.asc, base + c.desc, c.w, S, lw));
+    return { items: out, m };
   }
 
   // a bracket glyph with an optional subscript label; returns its width
@@ -796,10 +842,9 @@
       const draw = (n) => {
         if (n.leaf) {
           if (n.label) {
-            const sl = splitStrike(n.label);
-            const m = measure(o, sl.label, nodeLabelSize, false);
-            items.push(textItem(n.x - m.w / 2, leafBase, nodeLabelSize, sl.label));
-            if (sl.strike) items.push(strikeItem(n.x, leafBase - m.asc, leafBase + m.desc, m.w, S, lw));
+            const li = labelItems(o, splitStrike(n.label), n.x, leafBase, nodeLabelSize, S, lw);
+            items.push(...li.items);
+            const m = li.m;
             n.top = leafBase - m.asc - pad * 0.7; n.bottom = leafBase + m.desc + pad * 0.7;
           } else {
             const e = t.elems[leavesOf(r.root).indexOf(n)];
@@ -810,11 +855,11 @@
         } else {
           const cy = yAt(n.h);
           if (n.label) {
-            const sl = splitStrike(n.label);
-            const m = measure(o, sl.label, nodeLabelSize, false);
-            const bl = cy + (m.asc - m.desc) / 2;
-            items.push(textItem(n.x - m.w / 2, bl, nodeLabelSize, sl.label));
-            if (sl.strike) items.push(strikeItem(n.x, bl - m.asc, bl + m.desc, m.w, S, lw));
+            const m0 = measure(o, splitStrike(n.label).label, nodeLabelSize, false);
+            const bl = cy + (m0.asc - m0.desc) / 2;
+            const li = labelItems(o, splitStrike(n.label), n.x, bl, nodeLabelSize, S, lw);
+            items.push(...li.items);
+            const m = li.m;
             n.top = bl - m.asc - pad * 0.7; n.bottom = bl + m.desc + pad * 0.7;
           } else { n.top = cy; n.bottom = cy; }
           n.children.forEach(draw);
