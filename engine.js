@@ -222,8 +222,10 @@
         const op = { sym: OP_NORM[a[1]] || a[1], text: a[2], src: { line: i, start: at, end: at + a[2].length } };
         if (isEmptyFrame(cur)) cur.arrow = op;
         else { frames.push(cur); const opts = cur.opts; cur = newFrame(op); cur.opts = new Set(opts); }
+        cur.lastLine = i;
         return;
       }
+      cur.lastLine = i;
       const m = line.match(/^([^:：]+?)\s*[:：]\s?(.*)$/);
       if (!m) { errors.push(`${i + 1} 行目は「名前: 内容」の形になっていません。`); return; }
       const key = m[1];

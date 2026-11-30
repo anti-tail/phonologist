@@ -644,7 +644,73 @@ intended: b`,
         msgs.push({ kind: 'note', m: `${nm(p)} と ${nm(q)} の連結線が交差しています。` });
       }
     });
-    el.notices.innerHTML = msgs.map((x) => `<p class="${x.kind}">${x.m.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`).join('');
+    const offers = isAuto(mode) ? missingRows(parsed).filter((x) => !keptAsIs.has(x.id)) : [];
+    const escH = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    el.notices.innerHTML = msgs.map((x) => `<p class="${x.kind}">${escH(x.m)}</p>`).join('')
+      + offers.map((x, k) => `<p class="offer">${escH(x.m)} <button type="button" class="quiet small-btn" data-offer="${k}">ほかの図にも入れる</button> <button type="button" class="quiet small-btn" data-keep="${k}">このままにする</button></p>`).join('');
+    el.notices.querySelectorAll('[data-offer]').forEach((b) => b.addEventListener('click', () => addRow(offers[+b.dataset.offer])));
+    el.notices.querySelectorAll('[data-keep]').forEach((b) => b.addEventListener('click', () => { keptAsIs.add(offers[+b.dataset.keep].id); showNotices(current.parsed); }));
+  }
+
+  // ---- a tier (or grid, or tree) written in only some of the forms set side by side
+  // Each one can be copied into the forms that lack it, at the same place among their rows.
+  function rowKeys(f) {
+    const keys = [];
+    const add = (key, name, lines) => {
+      const k = keys.find((x) => x.key === key);
+      if (k) k.lines.push(...lines); else keys.push({ key, name, lines: [...lines] });
+    };
+    for (const r of f.rows) {
+      if (r.kind === 'tier' && !r.tier.fromLeaves) add('t:' + r.tier.name, `「${r.tier.name}」の段`, [r.tier.line]);
+      else if (r.kind === 'grid') add('grid', '格子', r.rows.map((x) => x.line));
+      else if (r.kind === 'tree') add('tree', '樹形', [r.line]);
+    }
+    return keys;
+  }
+  const keptAsIs = new Set();
+  function missingRows(parsed) {
+    const frames = parsed.frames || [];
+    const rows = [];
+    frames.forEach((f, k) => { if (k === 0 || f.newRow) rows.push([]); rows[rows.length - 1].push(k); });
+    const out = [];
+    for (const row of rows) {
+      if (row.length < 2) continue;
+      const keysOf = row.map((k) => rowKeys(frames[k]));
+      const seen = [];
+      keysOf.forEach((ks) => ks.forEach((x) => { if (!seen.includes(x.key)) seen.push(x.key); }));
+      for (const key of seen) {
+        const lack = row.filter((k, j) => !keysOf[j].some((x) => x.key === key));
+        if (!lack.length) continue;
+        // copy from the nearest form that has it
+        const fromJ = keysOf.findIndex((ks) => ks.some((x) => x.key === key));
+        const from = keysOf[fromJ].find((x) => x.key === key);
+        const order = keysOf[fromJ].map((x) => x.key);
+        const names = lack.map((k) => frames[k].label || `${k + 1} 番目の図`).join('、');
+        out.push({ id: `${key}@${row[0]}:${lack.join(',')}`, m: `${from.name}は ${names} にありません。`, key, from, order, lack, keysOf: lack.map((k) => keysOf[row.indexOf(k)]) });
+      }
+    }
+    return out;
+  }
+  function addRow(x) {
+    const L = el.src.value.split(/\r?\n/);
+    const text = x.from.lines.map((i) => L[i]);
+    const at = x.order.indexOf(x.key);
+    const frames = current.parsed.frames;
+    // insert from the bottom up, so earlier line numbers stay right
+    const plan = x.lack.map((k, j) => {
+      const ks = x.keysOf[j];
+      const before = x.order.slice(0, at).reverse().map((key) => ks.find((y) => y.key === key)).find(Boolean);
+      const after = x.order.slice(at + 1).map((key) => ks.find((y) => y.key === key)).find(Boolean);
+      let pos;
+      if (before) pos = Math.max(...before.lines) + 1;
+      else if (after) pos = Math.min(...after.lines);
+      else pos = frames[k].lastLine + 1;
+      return pos;
+    }).sort((a, b) => b - a);
+    for (const pos of plan) L.splice(pos, 0, ...text);
+    el.src.value = L.join('\n');
+    render();
+    flash(`${x.from.name}をほかの図にも入れました。中身は写したものなので、必要なら書き換えてください。`);
   }
 
   // ---------------------------------------------------------------- editing on the figure
