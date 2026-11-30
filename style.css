@@ -275,3 +275,10 @@ button.quiet:hover { background: var(--pen-wash); }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* picking several things by dragging a box */
+.sheet { position: relative; }
+.marquee { position: absolute; border: 1px dashed var(--pen); background: rgba(45, 74, 156, 0.07); pointer-events: none; z-index: 3; }
+.sel-bar { position: absolute; top: 0.5rem; right: 0.5rem; z-index: 4; display: flex; align-items: center; gap: 0.4rem; padding: 0.35rem 0.5rem; background: var(--paper, #fff); border: 1px solid #c9ced6; border-radius: 6px; font-size: 13px; box-shadow: 0 2px 6px rgba(27, 30, 35, 0.12); }
+.sel-bar[hidden] { display: none; }
+.hit.hit-link.selected { fill: none; stroke: rgba(45, 74, 156, 0.35); stroke-width: 6px; }

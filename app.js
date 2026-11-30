@@ -607,6 +607,7 @@ intended: b`,
 
   let current = null; // { parsed, lay, o }
   let selected = null; // { f, t, i }
+  let multi = []; // hits picked by dragging a box over the figure
   let renderSeq = 0;
 
   async function render() {
@@ -624,6 +625,8 @@ intended: b`,
       if (!f || !f.tiers[selected.t] || !f.tiers[selected.t].elems[selected.i]) selected = null;
     }
 
+    multi = [];
+    showSelBar();
     if (editing) return; // keep the text box while a label is being edited
     if (lay.empty) {
       el.preview.innerHTML = `<p class="empty">${MODES[mode].empty}</p>`;
@@ -728,7 +731,9 @@ intended: b`,
 
   function markSelection() {
     el.preview.querySelectorAll('.hit.selected').forEach((r) => r.classList.remove('selected'));
-    if (!selected || !current) return;
+    if (!current) return;
+    for (const k of multi) { const r = el.preview.querySelector(`.hit[data-h="${k}"]`); if (r) r.classList.add('selected'); }
+    if (!selected) return;
     const k = current.lay.hits.findIndex((h) => kindOf(h) === 'el' && h.f === selected.f && h.t === selected.t && h.i === selected.i);
     const r = k >= 0 ? el.preview.querySelector(`.hit[data-h="${k}"]`) : null;
     if (r) r.classList.add('selected');
@@ -978,8 +983,180 @@ intended: b`,
   }
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && selected) { selected = null; markSelection(); }
+    if (e.key === 'Escape' && (selected || multi.length)) { selected = null; multi = []; markSelection(); showSelBar(); }
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+    if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && !editing) {
+      if (!multi.length && selected && current) {
+        const k = current.lay.hits.findIndex((h) => kindOf(h) === 'el' && h.f === selected.f && h.t === selected.t && h.i === selected.i);
+        if (k >= 0) multi = [k];
+      }
+      if (multi.length) { e.preventDefault(); deleteSelection(); }
+    }
   });
+
+  // ---- drag a box over the figure to pick several things, then delete them
+  const BOXABLE = new Set(['el', 'link', 'nlink', 'text', 'vowel']);
+  let marquee = null;
+  const selBar = document.createElement('div');
+  selBar.className = 'sel-bar';
+  selBar.hidden = true;
+  selBar.innerHTML = '<span></span> <button type="button" class="small-btn">消す</button> <button type="button" class="quiet small-btn">選択をやめる</button>';
+  el.sheet.appendChild(selBar);
+  selBar.querySelectorAll('button')[0].addEventListener('click', () => deleteSelection());
+  selBar.querySelectorAll('button')[1].addEventListener('click', () => { multi = []; markSelection(); showSelBar(); });
+  function showSelBar() {
+    selBar.hidden = !multi.length;
+    if (multi.length) selBar.querySelector('span').textContent = `${multi.length} 個を選んでいます。Delete キーでも消せます。`;
+  }
+
+  el.sheet.addEventListener('pointerdown', (ev) => {
+    if (!current || ev.button !== 0 || editing || drag) return;
+    if (ev.target.closest && (ev.target.closest('.hit') || ev.target.closest('.sel-bar') || ev.target.closest('input'))) return;
+    if (!(isAuto(current.mode) || current.mode === 'vowel') || !el.preview.querySelector('svg')) return;
+    const sc = el.sheet.getBoundingClientRect();
+    // leave the text box, so that Delete acts on the figure
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    const box = document.createElement('div');
+    box.className = 'marquee';
+    el.sheet.appendChild(box);
+    marquee = { x0: ev.clientX, y0: ev.clientY, sc, box, add: ev.shiftKey };
+    el.sheet.setPointerCapture(ev.pointerId);
+    ev.preventDefault();
+  });
+  el.sheet.addEventListener('pointermove', (ev) => {
+    if (!marquee) return;
+    const m = marquee;
+    const x = Math.min(m.x0, ev.clientX), y = Math.min(m.y0, ev.clientY);
+    Object.assign(m.box.style, {
+      left: `${x - m.sc.left + el.sheet.scrollLeft}px`, top: `${y - m.sc.top + el.sheet.scrollTop}px`,
+      width: `${Math.abs(ev.clientX - m.x0)}px`, height: `${Math.abs(ev.clientY - m.y0)}px`,
+    });
+  });
+  const endMarquee = (ev) => {
+    if (!marquee) return;
+    const m = marquee;
+    marquee = null;
+    m.box.remove();
+    if (!m.add) multi = [];
+    selected = null;
+    if (Math.hypot(ev.clientX - m.x0, ev.clientY - m.y0) >= 4) {
+      const a = svgPoint({ clientX: Math.min(m.x0, ev.clientX), clientY: Math.min(m.y0, ev.clientY) });
+      const b = svgPoint({ clientX: Math.max(m.x0, ev.clientX), clientY: Math.max(m.y0, ev.clientY) });
+      const inBox = (x, y) => x >= a.x && x <= b.x && y >= a.y && y <= b.y;
+      current.lay.hits.forEach((h, k) => {
+        const kind = kindOf(h);
+        if (!BOXABLE.has(kind) || multi.includes(k)) return;
+        let ok;
+        if (kind === 'link' || kind === 'nlink') {
+          // a line is picked when any part of it falls inside the box
+          ok = false;
+          for (let t = 0; t <= 1.0001 && !ok; t += 0.1) ok = inBox(h.x + h.lx1 + (h.lx2 - h.lx1) * t, h.y + h.ly1 + (h.ly2 - h.ly1) * t);
+        } else ok = h.x < b.x && h.x + h.w > a.x && h.y < b.y && h.y + h.h > a.y;
+        if (ok) multi.push(k);
+      });
+    }
+    markSelection();
+    showSelBar();
+  };
+  el.sheet.addEventListener('pointerup', endMarquee);
+  el.sheet.addEventListener('pointercancel', () => { if (marquee) { marquee.box.remove(); marquee = null; } });
+
+  function deleteSelection() {
+    if (!current || !multi.length) return;
+    const hs = multi.map((k) => current.lay.hits[k]).filter(Boolean);
+    const L = el.src.value.split(/\r?\n/);
+    const cuts = new Map(); // line -> [{start, end}]
+    const cut = (line, start, end) => { if (!cuts.has(line)) cuts.set(line, []); cuts.get(line).push({ start, end }); };
+    const drop = new Set();
+    const rewrite = new Map(); // line -> new text (may hold several lines)
+    if (current.mode === 'vowel') deleteVowels(hs, L, drop, rewrite);
+    else {
+      const P = current.parsed;
+      const gone = new Map(); // frame -> Set "t:i"
+      const touched = new Set();
+      const mark = (fi) => { if (!gone.has(fi)) gone.set(fi, new Set()); touched.add(fi); return gone.get(fi); };
+      for (const h of hs) {
+        const kind = kindOf(h), f = P.frames[h.f];
+        if (kind === 'el') {
+          const e = elemOf(h);
+          if (!e || !e.src) continue;
+          mark(h.f).add(`${h.t}:${h.i}`);
+          cut(e.src.line, e.src.start, e.src.end);
+        } else if (kind === 'link') { mark(h.f); f.links[h.li].dead = true; }
+        else if (kind === 'nlink') { mark(h.f); f.nodeLinks[h.ni].dead = true; }
+        else if (kind === 'text' && h.src) {
+          const s0 = h.src, line = L[s0.line];
+          if (s0.caption) cut(s0.line, s0.start, s0.end);
+          else if (s0.token) cut(s0.line, line[s0.start - 1] === '.' ? s0.start - 1 : s0.start, s0.end);
+          else drop.add(s0.line); // a label, a gloss, a form: the whole line goes
+        }
+      }
+      for (const fi of touched) {
+        const f = P.frames[fi], g = gone.get(fi);
+        const before = (t, i) => { let c = 0; for (const key of g) { const [tt, ii] = key.split(':').map(Number); if (tt === t && ii < i) c++; } return c; };
+        const keep = (t, i) => !g.has(`${t}:${i}`);
+        f.links = f.links.filter((l) => !l.dead && keep(l.ta, l.ia) && keep(l.tb, l.ib))
+          .map((l) => ({ ...l, ia: l.ia - before(l.ta, l.ia), ib: l.ib - before(l.tb, l.ib) }));
+        f.nodeLinks = f.nodeLinks.filter((l) => !l.dead && keep(l.ta, l.ia)).map((l) => ({ ...l, ia: l.ia - before(l.ta, l.ia) }));
+        // a tier with nothing left goes away
+        f.tiers.forEach((t, ti) => { if (!t.fromLeaves && t.elems.length && t.elems.every((_, i) => !keep(ti, i))) drop.add(t.line); });
+        const fresh = A.serializeLinks(f);
+        if (f.linkLines.length) {
+          f.linkLines.forEach((l, k) => { if (k === 0 && fresh.length) rewrite.set(l.line, fresh.join('\n')); else drop.add(l.line); });
+        } else if (fresh.length) {
+          const at = Math.max(...f.tiers.filter((t) => !t.fromLeaves).map((t) => t.line));
+          rewrite.set(at, (rewrite.get(at) || L[at]) + '\n' + fresh.join('\n'));
+        }
+      }
+    }
+    for (const [line, cs] of cuts) {
+      let t = L[line];
+      for (const c of cs.sort((p, q) => q.start - p.start)) t = t.slice(0, c.start) + t.slice(c.end);
+      L[line] = t.replace(/(\S) {2,}(?=\S)/g, '$1 ').replace(/\s+$/, '');
+    }
+    for (const [line, t] of rewrite) if (!drop.has(line)) L[line] = t;
+    const out = L.filter((_, i) => !drop.has(i));
+    const n = hs.length;
+    el.src.value = out.join('\n');
+    multi = [];
+    selected = null;
+    render();
+    flash(`${n} 個を消しました。`);
+  }
+
+  function deleteVowels(hs, L, drop, rewrite) {
+    const P = current.parsed.P, U = window.PhonoKit.unesc;
+    const syms = new Set(hs.filter((h) => h.kind === 'vowel').map((h) => h.sym));
+    const lists = new Set();
+    for (const v of P.vowels) {
+      if (!syms.has(v.sym)) continue;
+      if (v.line !== undefined) drop.add(v.line);
+      if (v.listLine !== undefined) lists.add(v.listLine);
+    }
+    for (const h of hs) if (h.kind === 'text' && h.src) drop.add(h.src.line);
+    const keyOf = (line) => line.match(/^\s*[^:：]+?\s*[:：]\s?/)[0];
+    for (const i of lists) {
+      const head = keyOf(L[i]);
+      const rest = L[i].slice(head.length).split(/\s+/).filter((w) => w && !syms.has(U(w)));
+      if (rest.length) L[i] = head + rest.join(' '); else drop.add(i);
+    }
+    const SIGN = { arrow: '>', dash: '~>', line: '-' };
+    const byLine = new Map();
+    for (const a of P.arrows) { if (!byLine.has(a.line)) byLine.set(a.line, []); byLine.get(a.line).push(a); }
+    for (const [i, as] of byLine) {
+      if (!as.some((a) => syms.has(a.from) || syms.has(a.to))) continue;
+      const rest = as.filter((a) => !syms.has(a.from) && !syms.has(a.to));
+      // arrows on one line form a chain (a > e > i); a broken chain goes on separate lines
+      const chains = [];
+      for (const a of rest) {
+        const c = chains[chains.length - 1];
+        if (c && c.to === a.from) { c.text += ` ${SIGN[a.kind]} ${a.to}`; c.to = a.to; }
+        else chains.push({ text: `${a.from} ${SIGN[a.kind]} ${a.to}`, to: a.to });
+      }
+      if (rest.length) rewrite.set(i, chains.map((c) => keyOf(L[i]) + c.text).join('\n'));
+      else drop.add(i);
+    }
+  }
 
   // ---------------------------------------------------------------- export
 
