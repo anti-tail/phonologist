@@ -820,7 +820,10 @@
 
     const b = bounds(items, o);
     for (const h of hits) { b.x0 = Math.min(b.x0, h.x); b.x1 = Math.max(b.x1, h.x + h.w); }
-    return { items, hits, x0: isFinite(b.x0) ? b.x0 : 0, x1: isFinite(b.x1) ? b.x1 : 0, coreBottom };
+    // where the first tier starts: frames in a row line up on it, whatever stands above
+    const firstTier = f.rows.find((r) => r.kind === 'tier' || r.kind === 'text');
+    const anchor = firstTier ? firstTier.top : 0;
+    return { items, hits, x0: isFinite(b.x0) ? b.x0 : 0, x1: isFinite(b.x1) ? b.x1 : 0, coreBottom, anchor };
   }
 
   function bounds(items, o) {
@@ -884,8 +887,17 @@
   function layoutRow(frames, o, items, hits) {
     const S = o.size;
     const L = frames.map(({ f }) => layoutFrame(f, o));
+    // align the frames on their first tier, so a grid or tree over one frame does not push it out of line
+    const top = Math.max(...L.map((l) => l.anchor));
+    for (const l of L) {
+      const dy = top - l.anchor;
+      if (!dy) continue;
+      shift(l.items, 0, dy);
+      for (const h of l.hits) h.y += dy;
+      l.coreBottom += dy;
+    }
     const coreH = Math.max(...L.map((l) => l.coreBottom));
-    const mid = coreH / 2;
+    const mid = (top + coreH) / 2;
     const glossSize = S * 0.85;
     let glossAsc = 0;
     const glossRuns = frames.map(({ f }) => {
