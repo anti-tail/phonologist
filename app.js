@@ -624,10 +624,11 @@ intended: b`,
       if (!f || !f.tiers[selected.t] || !f.tiers[selected.t].elems[selected.i]) selected = null;
     }
 
+    if (editing) return; // keep the text box while a label is being edited
     if (lay.empty) {
       el.preview.innerHTML = `<p class="empty">${MODES[mode].empty}</p>`;
     } else {
-      el.preview.innerHTML = A.toSVG(lay, o, { hits: isAuto(mode), noBackground: true });
+      el.preview.innerHTML = A.toSVG(lay, o, { hits: true, noBackground: true });
       markSelection();
     }
     el.sheet.classList.toggle('transparent', o.transparent);
@@ -646,20 +647,44 @@ intended: b`,
     el.notices.innerHTML = msgs.map((x) => `<p class="${x.kind}">${x.m.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`).join('');
   }
 
+  // ---------------------------------------------------------------- editing on the figure
+  // Every edit is written back into the text, which stays the one source of the figure.
+
+  const hitOf = (target) => {
+    const r = target && target.closest ? target.closest('.hit') : null;
+    return r && current ? { r, h: current.lay.hits[+r.dataset.h] } : null;
+  };
+  const kindOf = (h) => h.kind || 'el';
+  const elemOf = (h) => {
+    const f = current.parsed.frames[h.f];
+    return f && f.tiers[h.t] ? f.tiers[h.t].elems[h.i] : null;
+  };
+
   function markSelection() {
     el.preview.querySelectorAll('.hit.selected').forEach((r) => r.classList.remove('selected'));
-    if (!selected) return;
-    const r = el.preview.querySelector(`.hit[data-f="${selected.f}"][data-t="${selected.t}"][data-i="${selected.i}"]`);
+    if (!selected || !current) return;
+    const k = current.lay.hits.findIndex((h) => kindOf(h) === 'el' && h.f === selected.f && h.t === selected.t && h.i === selected.i);
+    const r = k >= 0 ? el.preview.querySelector(`.hit[data-h="${k}"]`) : null;
     if (r) r.classList.add('selected');
   }
 
-  // click two elements to cycle the link between them
+  const svgPoint = (ev) => {
+    const svg = el.preview.querySelector('svg');
+    const rc = svg.getBoundingClientRect();
+    const k = rc.width / current.lay.width;
+    return { x: (ev.clientX - rc.left) / k, y: (ev.clientY - rc.top) / k, k };
+  };
+
+  let pending = false;
+  const renderSoon = () => {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => { pending = false; render(); });
+  };
+
+  // ---- association diagrams, grids, trees: links, nudges, text
   const CYCLE = [null, '-', '~', 'x'];
-  el.preview.addEventListener('click', (ev) => {
-    if (!isAuto(mode)) return;
-    const r = ev.target.closest('.hit');
-    if (!r) { selected = null; markSelection(); return; }
-    const hit = { f: +r.dataset.f, t: +r.dataset.t, i: +r.dataset.i };
+  function clickElement(hit) {
     if (!selected || selected.f !== hit.f || selected.t === hit.t) {
       selected = (selected && selected.f === hit.f && selected.t === hit.t && selected.i === hit.i) ? null : hit;
       markSelection();
@@ -676,6 +701,174 @@ intended: b`,
     else f.links.push({ ta: a.t, ia: a.i, tb: b.t, ib: b.i, style: '-' });
     rewriteLinks(f);
     render();
+  }
+
+  const stripDx = (tok) => tok.replace(/@[+-]?\d*\.?\d+$/, '');
+  const fmtDx = (dx) => { const r = Math.round(dx * 100) / 100; return Math.abs(r) < 0.01 ? '' : '@' + (r > 0 ? '+' : '') + r; };
+
+  // ---- vowel charts: write a dragged vowel's position into its own line
+  function placeVowel(sym, pos) {
+    const P = window.Vowel.parse(el.src.value).P;
+    const v = P.byKey.get(sym);
+    if (!v) return;
+    const lines = el.src.value.split(/\r?\n/);
+    const ja = P.opts.has('ja');
+    let body;
+    if (pos.f1 !== undefined) body = `${pos.f1} ${pos.f2}`;
+    else {
+      body = `${pos.h.toFixed(3)} ${pos.b.toFixed(3)}`;
+      if (v.r !== undefined) body += ' ' + (v.r ? (ja ? '円唇' : 'rounded') : (ja ? '非円唇' : 'unrounded'));
+    }
+    if (v.line !== undefined) {
+      const key = lines[v.line].match(/^(\s*[^:：]+?\s*[:：]\s?)/)[1];
+      lines[v.line] = key + body;
+    } else if (v.listLine !== undefined) {
+      const L = lines[v.listLine];
+      const m = L.match(/^(\s*[^:：]+?\s*[:：]\s?)(.*)$/);
+      const rest = m[2].split(/(\s+)/).filter((t) => t !== sym).join('').replace(/\s{2,}/g, ' ').trim();
+      lines[v.listLine] = m[1] + rest;
+      lines.splice(v.listLine + 1, 0, `${sym}: ${body}`);
+    }
+    el.src.value = lines.join('\n');
+  }
+
+  // ---- tableaux: add or take away a violation, choose the intended winner
+  function changeViolation(c, j, delta) {
+    const T = window.Tableau.parse(el.src.value).T;
+    const cand = T.cands[c];
+    if (!cand) return;
+    const lines = el.src.value.split(/\r?\n/);
+    const m = lines[cand.line].match(/^(\s*[^:：|]+?\s*[:：]\s?)(.*)$/);
+    const [main, obs] = m[2].split('||');
+    const cells = main.split('|');
+    while (cells.length < T.cons.length + 1) cells.push(' ');
+    const raw = cells[j + 1].trim();
+    const n = Math.max(0, cand.cells[j].n + delta);
+    const digits = /^\d+$/.test(raw) || T.opts.has('numbers') || T.type === 'hg' || T.type === 'maxent';
+    const t = n === 0 ? '' : digits ? String(n) : '*'.repeat(n);
+    cells[j + 1] = ` ${t} `;
+    lines[cand.line] = m[1] + cells.map((x, k) => (k === 0 ? x.trimEnd() + ' ' : x)).join('|').replace(/ +$/, '') + (obs !== undefined ? ' ||' + obs : '');
+    el.src.value = lines.join('\n');
+  }
+  function setIntended(c) {
+    const lines = el.src.value.split(/\r?\n/);
+    const letter = String.fromCharCode(97 + c);
+    const k = lines.findIndex((l) => /^\s*(intended|winner|勝者)\s*[:：]/i.test(l));
+    if (k >= 0) {
+      const same = lines[k].replace(/^[^:：]*[:：]/, '').trim().toLowerCase() === letter;
+      if (same) lines.splice(k, 1); else lines[k] = `intended: ${letter}`;
+    } else lines.push(`intended: ${letter}`);
+    el.src.value = lines.join('\n');
+  }
+
+  // ---- pointer handling: a press that does not move is a click; one that moves is a drag
+  let drag = null;
+  let clickTimer = null;
+  el.preview.addEventListener('pointerdown', (ev) => {
+    if (!current || ev.button !== 0 || editing) return;
+    const hit = hitOf(ev.target);
+    if (!hit) return;
+    const h = hit.h, kind = kindOf(h);
+    drag = { kind, h, x0: ev.clientX, y0: ev.clientY, moved: false, shift: ev.shiftKey };
+    if (kind === 'el') {
+      const e = elemOf(h);
+      if (e && e.src) {
+        const lines = el.src.value.split(/\r?\n/);
+        const tok = lines[e.src.line].slice(e.src.start, e.src.end);
+        Object.assign(drag, { lines, line: e.src.line, start: e.src.start, end: e.src.end, base: stripDx(tok), dx0: e.dx || 0, k: svgPoint(ev).k });
+      }
+    }
+    el.preview.setPointerCapture(ev.pointerId);
+    ev.preventDefault();
+  });
+
+  el.preview.addEventListener('pointermove', (ev) => {
+    if (!drag) return;
+    const dist = Math.hypot(ev.clientX - drag.x0, ev.clientY - drag.y0);
+    if (!drag.moved && dist < 4) return;
+    drag.moved = true;
+    if (drag.kind === 'el' && drag.lines) {
+      const dx = drag.dx0 + (ev.clientX - drag.x0) / drag.k / current.o.size;
+      const lines = drag.lines.slice();
+      const L = lines[drag.line];
+      lines[drag.line] = L.slice(0, drag.start) + drag.base + fmtDx(dx) + L.slice(drag.end);
+      el.src.value = lines.join('\n');
+      renderSoon();
+    } else if (drag.kind === 'vowel') {
+      const p = svgPoint(ev);
+      placeVowel(drag.h.sym, window.Vowel.invert(current.lay, p.x, p.y));
+      renderSoon();
+    }
+  });
+
+  const endDrag = (ev) => {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    if (d.moved) { flash(d.kind === 'vowel' ? '母音の位置を書き換えました。' : '位置の補正を書き込みました。'); return; }
+    if (d.kind === 'el') {
+      // wait a moment: the second press of a double click cancels the click
+      if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; return; }
+      const hit = { f: d.h.f, t: d.h.t, i: d.h.i };
+      clickTimer = setTimeout(() => { clickTimer = null; clickElement(hit); }, 240);
+    }
+    else if (d.kind === 'cell') { changeViolation(d.h.c, d.h.j, d.shift ? -1 : 1); render(); }
+    else if (d.kind === 'cand') { setIntended(d.h.c); render(); }
+  };
+  el.preview.addEventListener('pointerup', endDrag);
+  el.preview.addEventListener('pointercancel', () => { drag = null; });
+
+  // right click on a tableau cell takes a violation away
+  el.preview.addEventListener('contextmenu', (ev) => {
+    const hit = hitOf(ev.target);
+    if (!hit || kindOf(hit.h) !== 'cell') return;
+    ev.preventDefault();
+    changeViolation(hit.h.c, hit.h.j, -1);
+    render();
+  });
+
+  // double click an element to change its text in place
+  let editing = null;
+  el.preview.addEventListener('dblclick', (ev) => {
+    // pointer capture sends the event to the preview itself, so look up what is under the pointer
+    const under = document.elementsFromPoint(ev.clientX, ev.clientY).find((n) => n.classList && n.classList.contains('hit'));
+    const hit = hitOf(under);
+    if (!hit || kindOf(hit.h) !== 'el') return;
+    const e = elemOf(hit.h);
+    if (!e || !e.src) return;
+    const lines = el.src.value.split(/\r?\n/);
+    const tok = lines[e.src.line].slice(e.src.start, e.src.end);
+    const base = stripDx(tok), dx = tok.slice(base.length);
+    const rc = hit.r.getBoundingClientRect(), pc = el.preview.getBoundingClientRect();
+    const input = document.createElement('input');
+    input.className = 'inline-edit';
+    input.value = base;
+    input.setAttribute('aria-label', '要素の文字');
+    input.style.left = `${rc.left - pc.left + rc.width / 2}px`;
+    input.style.top = `${rc.top - pc.top + rc.height / 2}px`;
+    el.preview.appendChild(input);
+    editing = input;
+    selected = null;
+    input.focus(); input.select();
+    const finish = (commit) => {
+      if (!editing) return;
+      editing = null;
+      const v = input.value.trim();
+      input.remove();
+      if (commit && v && v !== base) {
+        const L = el.src.value.split(/\r?\n/);
+        const line = L[e.src.line];
+        L[e.src.line] = line.slice(0, e.src.start) + v.replace(/\s+/g, '_') + dx + line.slice(e.src.end);
+        el.src.value = L.join('\n');
+        flash('文字を書き換えました。');
+      }
+      render();
+    };
+    input.addEventListener('keydown', (k) => {
+      if (k.key === 'Enter') { k.preventDefault(); finish(true); }
+      if (k.key === 'Escape') { k.preventDefault(); finish(false); }
+    });
+    input.addEventListener('blur', () => finish(true));
   });
 
   function rewriteLinks(f) {

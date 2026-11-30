@@ -316,8 +316,13 @@
     });
 
     // rows
+    const hits = [];
     rows.forEach((r, ri) => {
       const y0 = top0 + ri * rowH;
+      if (!comparative) {
+        hits.push({ kind: 'cand', c: r.i, x: 0, y: y0, w: col0, h: rowH });
+        T.cons.forEach((_, j) => hits.push({ kind: 'cell', c: r.i, j, x: xs[j + 1], y: y0, w: colW[j], h: rowH }));
+      }
       let x = padX;
       const h = r.cand ? hand.get(r.i) : null;
       if (h) items.push(K.textItem(x, mid(y0, rowH, ts, h), ts, h));
@@ -343,7 +348,7 @@
       const m = K.measureRuns(o, runs, ts);
       items.push({ type: 'text', x: totalW / 2 - m.w / 2, y: totalH + ts * 1.2 + m.asc, size: ts, runs });
     }
-    return K.finish(items, [], o);
+    return K.finish(items, hits, o);
   }
 
   function textOf(parsed) {

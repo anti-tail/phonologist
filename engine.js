@@ -19,10 +19,15 @@
 
   // ---------------------------------------------------------------- parse: tiers
 
+  // a trailing "@+0.3" (in units of the font size) nudges an element sideways after it has been placed
+  const DX_RE = /(?<!\\)@([+-]?\d*\.?\d+)$/;
+
   function parseElem(tok) {
-    const e = { text: unesc(tok.text), star: false, circle: false, empty: false };
+    const e = { text: unesc(tok.text), star: false, circle: false, empty: false, src: tok.src || null, dx: tok.dx || 0 };
     if (tok.quoted) return e;
     let t = tok.text;
+    const dm = t.match(DX_RE);
+    if (dm && t.length > dm[0].length) { e.dx = +dm[1]; t = t.slice(0, -dm[0].length); e.text = unesc(t); }
     // inline labelled bracket: [  ]  [_α  ]_α  [_α=id
     const b = t.match(/^([\[\]()])(?:_([^=\s]+))?(?:=(\S+))?$/);
     if (b) return { isBracket: true, text: b[1], open: b[1] === '[' || b[1] === '(', sub: b[2] || '', id: b[3] || '' };
@@ -67,13 +72,19 @@
     return out;
   }
 
-  function tokenize(body) {
+  // base: where the body starts in its source line, so the editor can rewrite one token in place
+  function tokenize(body, line, base) {
     const out = [];
-    const re = /"((?:[^"\\]|\\.)*)"|((?:\\.|\S)+)/g;
+    const re = /"((?:[^"\\]|\\.)*)"(@[+-]?\d*\.?\d+)?|((?:\\.|\S)+)/g;
     let m;
+    const at = (start, len, quoted) => (line === undefined ? null : { line, start: base + start, end: base + start + len, quoted: !!quoted });
     while ((m = re.exec(body))) {
-      if (m[1] !== undefined) out.push({ text: m[1], quoted: true });
-      else for (const t of splitParens(m[2])) out.push({ text: t });
+      if (m[1] !== undefined) {
+        out.push({ text: m[1], quoted: true, dx: m[2] ? +m[2].slice(1) : 0, src: at(m.index, m[0].length, true) });
+        continue;
+      }
+      let off = m.index;
+      for (const t of splitParens(m[3])) { out.push({ text: t, src: at(off, t.length) }); off += t.length; }
     }
     return out.map(parseElem);
   }
@@ -226,7 +237,7 @@
           cur.rows.push({ kind: 'tree', root, below: /below|下/.test(key), line: i });
         } catch (e) { errors.push(`${where}の樹形: ${e.message}`); }
       } else {
-        const all = tokenize(body);
+        const all = tokenize(body, i, (raw.length - raw.trimStart().length) + (line.length - body.length));
         const t = { name: key, line: i, all, elems: all.filter((e) => !e.isBracket) };
         cur.tiers.push(t);
         cur.rows.push({ kind: 'tier', tier: t, ti: cur.tiers.length - 1 });
@@ -545,6 +556,8 @@
         x += e.bw;
       });
     }
+    const nudge = (t) => { for (const e of t.elems) if (e.dx) e.x += e.dx * S; };
+    if (T.length) nudge(T[base]);
     const placed = new Set([base]);
 
     const nodeX = new Map(); // id -> x, filled once trees are laid out
@@ -606,6 +619,7 @@
         const min = els[i - 1].x + (els[i - 1].bw + els[i].bw) / 2 + minGap + between(t, i);
         if (els[i].x < min) els[i].x = min;
       }
+      nudge(t);
       placed.add(ti);
     };
     for (let ti = base - 1; ti >= 0; ti--) placeTier(ti, ti + 1, false);
@@ -1076,9 +1090,11 @@
     s += '</g>';
     if (extra.hits && lay.hits && lay.hits.length) {
       s += '<g class="hits">';
-      for (const h of lay.hits) {
-        s += `<rect class="hit" data-f="${h.f}" data-t="${h.t}" data-i="${h.i}" x="${n(h.x - 3)}" y="${n(h.y - 3)}" width="${n(h.w + 6)}" height="${n(h.h + 6)}" rx="3"/>`;
-      }
+      lay.hits.forEach((h, k) => {
+        if (h.kind === 'origin') return;
+        const p = h.kind === 'cell' || h.kind === 'cand' ? 0 : 3;
+        s += `<rect class="hit hit-${h.kind || 'el'}" data-h="${k}" x="${n(h.x - p)}" y="${n(h.y - p)}" width="${n(h.w + 2 * p)}" height="${n(h.h + 2 * p)}" rx="${p}"/>`;
+      });
       s += '</g>';
     }
     return s + '</svg>';

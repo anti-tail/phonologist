@@ -194,7 +194,27 @@ label.inline { display: inline-flex; flex-direction: row; align-items: center; g
 .preview svg { display: block; max-width: 100%; height: auto; }
 .preview .empty { color: var(--muted); margin: 0; }
 
-.hit { fill: transparent; stroke: transparent; cursor: pointer; }
+.preview { position: relative; }
+.preview svg { user-select: none; -webkit-user-select: none; }
+.hit { fill: transparent; stroke: transparent; cursor: pointer; touch-action: none; }
+.hit-el, .hit-vowel { cursor: grab; }
+.hit-el:active, .hit-vowel:active { cursor: grabbing; }
+.hit-cell:hover, .hit-cand:hover { fill: rgba(45, 74, 156, 0.08); }
+.inline-edit {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  min-width: 4em;
+  font: inherit;
+  font-size: 15px;
+  text-align: center;
+  padding: 0.2rem 0.4rem;
+  border: 1px solid var(--pen);
+  border-radius: 3px;
+  box-shadow: 0 0 0 3px var(--pen-wash);
+  background: var(--paper);
+  color: var(--ink);
+}
+.hint { margin: 0.5rem 0 0; font-size: 13px; color: var(--muted); }
 .hit:hover { fill: rgba(45, 74, 156, 0.07); }
 .hit.selected { fill: var(--pen-wash); stroke: var(--pen); stroke-width: 1.2; }
 

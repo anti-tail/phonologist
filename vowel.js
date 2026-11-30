@@ -56,7 +56,11 @@
     const errors = [];
     const P = { shape: 'ipa', vowels: [], arrows: [], opts: new Set(), title: '', caption: '' };
     const byKey = new Map();
-    const add = (v) => { const k = v.sym; if (byKey.has(k)) Object.assign(byKey.get(k), v); else { byKey.set(k, v); P.vowels.push(v); } };
+    const add = (v) => {
+      const k = v.sym;
+      if (byKey.has(k)) { const o = byKey.get(k); if (v.line !== undefined) delete o.listLine; Object.assign(o, v); }
+      else { byKey.set(k, v); P.vowels.push(v); }
+    };
     src.split(/\r?\n/).forEach((raw, i) => {
       const line = raw.trim();
       if (!line || line.startsWith('#')) return;
@@ -76,7 +80,7 @@
           const { base, marks } = analyse(sym);
           const pos = IPA[base];
           if (!pos) { errors.push(`${where}: 「${sym}」の位置が分かりません。「${sym}: close-mid central」のように書いてください。`); continue; }
-          const v = { sym, h: pos[0], b: pos[1], r: pos[2], nodot: !!pos[3], fromIPA: true };
+          const v = { sym, h: pos[0], b: pos[1], r: pos[2], nodot: !!pos[3], fromIPA: true, listLine: i };
           applyMarks(v, marks);
           add(v);
         }
@@ -94,7 +98,7 @@
         const isNum = (w) => /^-?\d+(\.\d+)?%?$/.test(w);
         const num = (w) => (w.endsWith('%') ? parseFloat(w) / 100 : parseFloat(w));
         const nums = words.filter(isNum).map(num);
-        const v = { sym: key };
+        const v = { sym: key, line: i };
         let exact = false;
         if (nums.length >= 2) {
           if (nums[0] > 2 || nums[1] > 2) { v.f1 = nums[0]; v.f2 = nums[1]; }
@@ -162,6 +166,7 @@
     const muted = o.ink;
 
     if (P.shape === 'formant') return layoutFormant(parsed, o);
+    const hits = [];
 
     const u = S * 2.3;
     const W = 4 * u, H = 3 * u;
@@ -229,11 +234,16 @@
       if (!dot && hasR && mates.length > 1) tx = v.r ? x + gapX * 0.6 : x - gapX * 0.6 - m.w;
       items.push(K.textItem(tx, y + (m.asc - m.desc) / 2, symSize, v.sym));
       pos.set(v.sym, { x, y, tx, w: m.w, dot });
+      const hx0 = Math.min(tx, x - dotR), hx1 = Math.max(tx + m.w, x + dotR);
+      hits.push({ kind: 'vowel', sym: v.sym, x: hx0, y: y - m.asc, w: hx1 - hx0, h: m.asc + m.desc + S * 0.1 });
     }
 
     drawArrows(P, items, pos, o);
     caption(P, items, o, W);
-    return K.finish(items, [], o);
+    hits.push({ kind: 'origin', x: 0, y: 0, w: 0, h: 0 });
+    const lay = K.finish(items, hits, o);
+    lay.meta = { shape: P.shape, W, H };
+    return lay;
   }
 
   function drawArrows(P, items, pos, o) {
@@ -286,6 +296,7 @@
     const tr = useBark ? bark : (f) => f;
     const f1s = pts.map((v) => v.f1), f2s = pts.map((v) => v.f2);
     let f1lo = Math.min(...f1s, 250), f1hi = Math.max(...f1s, 800), f2lo = Math.min(...f2s, 700), f2hi = Math.max(...f2s, 2400);
+    const hits = [];
     const s1 = niceStep(f1hi - f1lo, 5), s2 = niceStep(f2hi - f2lo, 5);
     f1lo = Math.floor((f1lo - s1 * 0.3) / s1) * s1; f1hi = Math.ceil((f1hi + s1 * 0.3) / s1) * s1;
     f2lo = Math.floor((f2lo - s2 * 0.3) / s2) * s2; f2hi = Math.ceil((f2hi + s2 * 0.3) / s2) * s2;
@@ -323,10 +334,34 @@
       const tx = x + S * 0.2;
       items.push(K.textItem(tx, y - S * 0.15, S, v.sym));
       pos.set(v.sym, { x, y, tx, w: m.w, dot: true });
+      hits.push({ kind: 'vowel', sym: v.sym, x: x - r * 2, y: y - S * 0.15 - m.asc, w: tx + m.w - x + r * 2, h: m.asc + S * 0.4 });
     }
     drawArrows(P, items, pos, o);
     caption(P, items, o, W);
-    return K.finish(items, [], o);
+    hits.push({ kind: 'origin', x: 0, y: 0, w: 0, h: 0 });
+    const lay = K.finish(items, hits, o);
+    lay.meta = { shape: 'formant', W, H, f1lo, f1hi, f2lo, f2hi, useBark };
+    return lay;
+  }
+
+  // from a point on the drawn chart back to a position: {h, b} on a chart, {f1, f2} on a formant plot
+  function invert(lay, px, py) {
+    const org = lay.hits.find((h) => h.kind === 'origin');
+    const M = lay.meta;
+    const x = px - org.x, y = py - org.y;
+    if (M.shape === 'formant') {
+      const tr = M.useBark ? bark : (f) => f;
+      const solve = (target, lo, hi) => { for (let k = 0; k < 40; k++) { const mid = (lo + hi) / 2; if (tr(mid) < target) lo = mid; else hi = mid; } return (lo + hi) / 2; };
+      const t2 = tr(M.f2hi) - (x / M.W) * (tr(M.f2hi) - tr(M.f2lo));
+      const t1 = tr(M.f1lo) + (y / M.H) * (tr(M.f1hi) - tr(M.f1lo));
+      return { f1: Math.round(solve(t1, 0, 6000)), f2: Math.round(solve(t2, 0, 8000)) };
+    }
+    const h = Math.max(0, Math.min(1, y / M.H));
+    let b;
+    if (M.shape === 'rectangle') b = x / M.W;
+    else if (M.shape === 'triangle') { const half = (1 - h) * M.W / 2; b = half > 1e-6 ? 0.5 + (x - M.W / 2) / (2 * half) : 0.5; }
+    else { const xl = h * M.W / 2; b = (x - xl) / (M.W - xl); }
+    return { h, b: Math.max(0, Math.min(1, b)) };
   }
 
   function textOf(parsed) {
@@ -334,5 +369,5 @@
     return 'FrontCentralBackCloseOpenmid-0123456789前舌中舌後舌狭半広()HzBark尺度' + P.title + P.caption + P.vowels.map((v) => v.sym).join('');
   }
 
-  global.Vowel = { parse, layout, textOf };
+  global.Vowel = { parse, layout, textOf, invert };
 })(window);

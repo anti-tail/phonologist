@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link id="font-css" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic&family=BIZ+UDPGothic:wght@400;700&family=BIZ+UDPMincho&family=Charis+SIL:ital@0;1&family=Gentium+Book+Plus:ital@0;1&family=Klee+One&family=Noto+Sans:ital@0;1&family=Noto+Sans+JP:wght@400&family=Noto+Serif:ital@0;1&family=Noto+Serif+JP:wght@400&family=Noto+Sans+Symbols+2&family=Shippori+Mincho&display=swap">
-<link rel="stylesheet" href="style.css?v=20261130d">
+<link rel="stylesheet" href="style.css?v=20261130e">
 </head>
 <body>
 <header class="masthead">
@@ -52,6 +52,8 @@
         <dd><code>chart: formant</code> のとき、<code>i: 300 2300</code> のように F1 と F2 を Hz で書きます。F2 は右へ行くほど低く、F1 は下へ行くほど高くなります。<code>option: bark</code> で Bark 尺度になります。</dd>
         <dt>矢印</dt>
         <dd><code>arrow: a &gt; ɛ &gt; e &gt; i</code> で連鎖推移や二重母音の動きを描きます。<code>~&gt;</code> は破線の矢印、<code>-</code> は矢じりのない線です。</dd>
+        <dt>図の上で直す</dt>
+        <dd>右の図で母音をドラッグすると、その位置が欄に数で書き込まれます。<code>vowels:</code> の行に並べた母音は、その行から外れて自分の行になります。</dd>
         <dt>設定</dt>
         <dd><code>option: ja</code> で軸の名前を日本語に、<code>three</code> で高さを 3 段に、<code>no-labels</code> で軸の名前を消します。<code>dots</code> ですべての母音に点を付け、<code>no-dots</code> で点を消します。<code>title:</code> で上に題、<code>caption:</code> で下に注を添えます。</dd>
       </dl>
@@ -68,6 +70,8 @@
         <dd><code>weights: 3 2 2</code> で重みを付けると調和文法になり、H の欄が出ます。<code>type: maxent</code> では H と確率 P の欄が出ます。候補の行の <code>||</code> のあとに観察された頻度を書くと Obs の欄が出ます。</dd>
         <dt>比較タブロー</dt>
         <dd><code>type: comparative</code> で、勝者と敗者の組ごとに W と L を並べます。L より上に W がない行があれば知らせます。</dd>
+        <dt>図の上で直す</dt>
+        <dd>欄をクリックすると違反が 1 つ増え、Shift を押しながらクリックするか右クリックすると 1 つ減ります。勝者、<code>!</code>、網かけは付け直されます。候補の名前をクリックすると、その候補が想定する勝者になります。もう一度クリックすると外れます。</dd>
         <dt>設定</dt>
         <dd><code>option: numbers</code> で違反を数で、<code>no-letters</code> で a. b. を消し、<code>no-shade</code> で網かけを消し、<code>no-smallcaps</code> で制約名を普通の文字にします。<code>caption:</code> で下に注を添えます。</dd>
       </dl>
@@ -86,8 +90,8 @@
         <dd>層の中に <code>[_α</code> や <code>]_ι</code> を置くと、下付きの名前が付いた括弧になります。番号には数えません。<code>[_α=ap</code> のように名前を付けると、<code>link: T1-@ap</code> で音調をその括弧につなげます。</dd>
         <dt>間隔の基準</dt>
         <dd>ふつうは要素のいちばん多い層を基準に間隔を決めます。<code>option: base=S</code> と書くと S の層を基準にします。<code>option:</code> の設定はその行より後の図すべてに効きます。</dd>
-        <dt>クリックで連結</dt>
-        <dd>右の図で要素を 2 つ順にクリックすると、その間の線が 実線、破線、切断、なし の順に切り替わります。</dd>
+        <dt>図の上で直す</dt>
+        <dd>右の図で要素を 2 つ順にクリックすると、その間の線が 実線、破線、切断、なし の順に切り替わります。要素を左右にドラッグすると位置を補正でき、欄には <code>H@+0.3</code> のように字の大きさを単位とした補正が書き込まれます。ダブルクリックすると要素の文字をその場で直せます。</dd>
       </dl>
       <dl class="for-mode" data-for="grid">
         <dt>韻律格子</dt>
@@ -160,6 +164,9 @@
     <div id="sheet" class="sheet">
       <div id="preview" class="preview"></div>
     </div>
+    <p class="hint for-mode" data-for="auto grid tree">図の上で：要素を 2 つ順にクリックして線をつなぐ・左右にドラッグして位置を補正する・ダブルクリックして文字を直す</p>
+    <p class="hint for-mode" data-for="vowel">図の上で：母音をドラッグして好きな位置に置く</p>
+    <p class="hint for-mode" data-for="tableau">図の上で：欄をクリックして違反を 1 つ増やす・Shift を押しながらクリックか右クリックで 1 つ減らす・候補をクリックして想定する勝者にする</p>
     <div class="actions">
       <button id="dl-svg" type="button">SVG を保存</button>
       <button id="dl-png" type="button">PNG を保存</button>
@@ -183,9 +190,9 @@
   <p>入力した内容はこの端末の中だけで処理され、どこにも送られません。フォントは Google Fonts から読み込みます。<a href="https://github.com/anti-tail/phonologist">ソースコード</a></p>
 </footer>
 
-<script src="engine.js?v=20261130d"></script>
-<script src="vowel.js?v=20261130d"></script>
-<script src="tableau.js?v=20261130d"></script>
-<script src="app.js?v=20261130d"></script>
+<script src="engine.js?v=20261130e"></script>
+<script src="vowel.js?v=20261130e"></script>
+<script src="tableau.js?v=20261130e"></script>
+<script src="app.js?v=20261130e"></script>
 </body>
 </html>
