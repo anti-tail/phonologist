@@ -328,6 +328,72 @@ intended: b`,
     },
   ];
 
+
+  // ------------------------------------------------------------ templates: 五十嵐 (2023) 日琉祖語四声仮説
+  // Each class: syllables, tones, links in 後期日琉祖語, 甲種祖語 (語頭単調化), 乙種祖語 (低調遅延), and the shorthand forms.
+  const SHISEI = {
+    1: [
+      { cls: 'H類', no: '1.1', gloss: '蚊', syl: ['\\*ka'], tones: 'H M', base: '1-1,2', sh: 'HM' },
+      { cls: 'HL類', no: '1.2', gloss: '名', syl: ['\\*na'], tones: 'H L M', base: '1-1,2,3', sh: 'HLM' },
+      { cls: 'L類', no: '1.3', gloss: '菜', syl: ['\\*na'], tones: 'L M', base: '1-1,2', sh: 'LM' },
+      { cls: 'LH類', no: '1.3b', gloss: '歯', syl: ['\\*pa'], tones: 'L H M', base: '1-1,2,3', sh: 'LHM' },
+    ],
+    2: [
+      { cls: 'H類', no: '2.1', gloss: '鷹', syl: ['\\*ta', 'ka'], tones: 'H M', base: '1-1 2-2', sh: 'H.M', kou: ['1-1 2-2', 'H.M'], otsu: ['1-1 2-2', 'H.M'] },
+      { cls: 'HL類', no: '2.2', gloss: '川', syl: ['\\*ka', 'pa'], tones: 'H L M', base: '1-1,2 2-3', sh: 'HL.M', kou: ['1-1 2-2,3', 'H.LM'], otsu: ['1-1 2-2,3', 'H.LM'] },
+      { cls: 'L類', no: '2.3', gloss: '山', syl: ['\\*ja', 'ma'], tones: 'L M', base: '1-1 2-2', sh: 'L.M', kou: ['1-1 2-2', 'L.M'], otsu: ['2-1,2', '∅.LM'] },
+      { cls: 'LH類', no: '2.4/5', gloss: '鎌', syl: ['\\*ka', 'ma'], tones: 'L H M', base: '1-1,2 2-3', sh: 'LH.M', kou: ['1-1 2-2,3', 'L.HM'], otsu: ['1-1,2 2-3', 'LH.M'] },
+    ],
+    3: [
+      { cls: 'H類', no: '3.1', gloss: '錨', syl: ['\\*i', 'ka', 'ri'], tones: 'H M', base: '1-1 3-2', sh: 'H.∅.M', kou: ['1-1 3-2', 'H.∅.M'], otsu: ['1-1 3-2', 'H.∅.M'] },
+      { cls: 'HL-2類', no: '3.2', gloss: '二つ', syl: ['\\*pu', 'ta', 'tu'], tones: 'H L M', base: '1-1 2-1,2 3-3', sh: 'H.HL.M', kou: ['1-1 2-1 3-2,3', 'H.H.LM'], otsu: ['1-1 2-1 3-2,3', 'H.H.LM'] },
+      { cls: 'L類', no: '3.4', gloss: '鋏', syl: ['\\*pa', 'sa', 'mi'], tones: 'L M', base: '1-1 3-2', sh: 'L.∅.M', kou: ['1-1 3-2', 'L.∅.M'], otsu: ['3-1,2', '∅.∅.LM'] },
+      { cls: 'LH-2類', no: '3.5', gloss: '姿', syl: ['\\*su', 'ga', 'ta'], tones: 'L H M', base: '1-1 2-1,2 3-3', sh: 'L.LH.M', kou: ['1-1 2-1 3-2,3', 'L.L.HM'], otsu: ['1-1 2-1,2 3-3', 'L.LH.M'] },
+      { cls: 'LH類', no: '3.6/7', gloss: '左', syl: ['\\*pi', 'da', 'ri'], tones: 'L H M', base: '1-1,2 3-3', sh: 'LH.∅.M', kou: ['1-1 2-2 3-3', 'L.H.M'], otsu: ['1-1,2 3-3', 'LH.∅.M'] },
+    ],
+  };
+
+  function shiseiTemplate(n, withGrid) {
+    const rows = SHISEI[n];
+    const grid = (k) => (withGrid ? `grid: ${[2, ...Array(k - 1).fill(1)].join(' ')}\n` : '');
+    const frame = (c, links, sh, extra) => `${grid(c.syl.length)}S: ${c.syl.join(' ')}\nT: ${c.tones}\nlink: ${links}\ngloss: ${extra || ''}/${sh}/`;
+    const head = [
+      `# 五十嵐陽介 (2023)「日琉祖語四声仮説」による ${n} 拍（${n} 音節）名詞`,
+      n === 1
+        ? '# 発表資料では 1 音節語は後期日琉祖語の形だけが示されています。変化を書き足すときは、各段の最後に > の行と次の図を加えてください'
+        : '# 左から 甲種祖語 < 後期日琉祖語 > 乙種祖語。= は変化なし、< と > は変化あり',
+      withGrid ? '# 格子の印は仮に初頭音節を強くしたものです。分析に合わせて書き換えてください' : '',
+      '# 層 S は音節、層 T は声調。* は \\* と書きます',
+      '# option: base=S で音節の層を基準に間隔をそろえます',
+      'option: base=S',
+    ].filter(Boolean).join('\n');
+    // name each change once, on the first arrow that shows it
+    const firstL = rows.findIndex((c) => c.kou && c.kou[1] !== c.sh);
+    const firstR = rows.findIndex((c) => c.otsu && c.otsu[1] !== c.sh);
+    const body = rows.map((c, i) => {
+      const lab = `label: ${c.cls}（${c.no}）`;
+      if (n === 1) return `${lab}\n${frame(c, c.base, c.sh, `「${c.gloss}」 `)}`;
+      const left = c.kou[1] === c.sh ? '=' : '<';
+      const right = c.otsu[1] === c.sh ? '=' : '>';
+      const capL = i === firstL ? ' 語頭単調化' : '', capR = i === firstR ? ' 低調遅延' : '';
+      return [
+        lab,
+        frame(c, c.kou[0], c.kou[1]),
+        left + capL,
+        frame(c, c.base, c.sh, `「${c.gloss}」 `),
+        right + capR,
+        frame(c, c.otsu[0], c.otsu[1]),
+      ].join('\n');
+    });
+    return head + '\n' + body.join('\n---\n');
+  }
+  const SHISEI_TEMPLATES = [1, 2, 3].map((n) => ({ title: `${n} 拍名詞の成立過程`, src: shiseiTemplate(n, false), group: '五十嵐 (2023) のテンプレート' }));
+  const SHISEI_GRID_TEMPLATES = [1, 2, 3].map((n) => ({ title: `${n} 拍名詞の成立過程と格子`, src: shiseiTemplate(n, true), group: '五十嵐 (2023) のテンプレート' }));
+
+  AUTO_EXAMPLES.push(...SHISEI_TEMPLATES);
+  GRID_EXAMPLES.push(...SHISEI_GRID_TEMPLATES);
+  COMBO_EXAMPLES.push(...SHISEI_GRID_TEMPLATES);
+
   const MODES = {
     auto: { engine: window.Autoseg, examples: AUTO_EXAMPLES, combos: true, empty: '左の欄に層を書くと、ここに図が出ます。' },
     grid: { engine: window.Autoseg, examples: GRID_EXAMPLES, combos: true, empty: '左の欄に grid: の行と層を書くと、ここに格子が出ます。' },
@@ -357,13 +423,18 @@ intended: b`,
     while (el.examples.children.length > 1) el.examples.removeChild(el.examples.lastChild);
     const own = MODES[mode].examples;
     const withCombos = MODES[mode].combos && el.combos.checked;
-    const target = withCombos ? document.createElement('optgroup') : el.examples;
-    if (withCombos) { target.label = 'この種類の例'; el.examples.appendChild(target); }
-    own.forEach((ex, i) => target.appendChild(new Option(ex.title, 'own:' + i)));
-    if (withCombos) {
+    const groups = new Map();
+    own.forEach((ex, i) => {
+      const g = ex.group || (withCombos ? 'この種類の例' : '');
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(new Option(ex.title, 'own:' + i));
+    });
+    if (withCombos) groups.set('組み合わせた例', COMBO_EXAMPLES.map((ex, i) => new Option(ex.title, 'combo:' + i)));
+    for (const [label, opts] of groups) {
+      if (!label) { opts.forEach((op) => el.examples.appendChild(op)); continue; }
       const g = document.createElement('optgroup');
-      g.label = '組み合わせた例';
-      COMBO_EXAMPLES.forEach((ex, i) => g.appendChild(new Option(ex.title, 'combo:' + i)));
+      g.label = label;
+      opts.forEach((op) => g.appendChild(op));
       el.examples.appendChild(g);
     }
   }

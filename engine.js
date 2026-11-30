@@ -152,7 +152,9 @@
       if (!line || line.startsWith('#')) return;
       if (/^(-{3,}|\/\/)$/.test(line)) {
         if (!isEmptyFrame(cur)) frames.push(cur);
+        const opts = cur.opts;
         cur = newFrame();
+        cur.opts = new Set(opts);
         cur.newRow = true;
         return;
       }
@@ -160,7 +162,7 @@
       if (a) {
         const op = { sym: OP_NORM[a[1]] || a[1], text: a[2] };
         if (isEmptyFrame(cur)) cur.arrow = op;
-        else { frames.push(cur); cur = newFrame(op); }
+        else { frames.push(cur); const opts = cur.opts; cur = newFrame(op); cur.opts = new Set(opts); }
         return;
       }
       const m = line.match(/^([^:：]+?)\s*[:：]\s?(.*)$/);
@@ -467,8 +469,13 @@
     }
 
     // ---- horizontal placement of tiers
+    // the tier that sets the spacing: option base=NAME, else the one with most elements (the lower on ties)
     let base = 0;
     T.forEach((t, i) => { if (t.elems.length >= T[base].elems.length) base = i; });
+    for (const op of f.opts) {
+      const m = op.match(/^base=(.+)$/);
+      if (m) { const k = T.findIndex((t) => t.name.toLowerCase() === m[1]); if (k >= 0) base = k; }
+    }
 
     const between = (t, i) => t.extra[i] || 0; // brackets before element i
     if (T.length) {
@@ -517,6 +524,21 @@
           const a = def[k], b = def[k + 1];
           for (let i = a + 1; i < b; i++) els[i].x = els[a].x + (els[b].x - els[a].x) * (i - a) / (b - a);
         }
+      }
+      // elements that want (nearly) the same spot, e.g. two tones on one syllable, spread evenly around it
+      const need = (i) => (els[i - 1].bw + els[i].bw) / 2 + minGap * 1.25 + between(t, i);
+      let a = 0;
+      while (a < els.length) {
+        let b = a;
+        while (b + 1 < els.length && els[b + 1].x - els[b].x < need(b + 1) * 0.5) b++;
+        if (b > a) {
+          const mean = els.slice(a, b + 1).reduce((acc, e) => acc + e.x, 0) / (b - a + 1);
+          let span = 0;
+          for (let i = a + 1; i <= b; i++) span += need(i);
+          let x = mean - span / 2;
+          for (let i = a; i <= b; i++) { if (i > a) x += need(i); els[i].x = x; }
+        }
+        a = b + 1;
       }
       for (let i = 1; i < els.length; i++) {
         const min = els[i - 1].x + (els[i - 1].bw + els[i].bw) / 2 + minGap + between(t, i);

@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link id="font-css" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic&family=BIZ+UDPGothic:wght@400;700&family=BIZ+UDPMincho&family=Charis+SIL:ital@0;1&family=Gentium+Book+Plus:ital@0;1&family=Klee+One&family=Noto+Sans:ital@0;1&family=Noto+Sans+JP:wght@400&family=Noto+Serif:ital@0;1&family=Noto+Serif+JP:wght@400&family=Noto+Sans+Symbols+2&family=Shippori+Mincho&display=swap">
-<link rel="stylesheet" href="style.css?v=20261127c">
+<link rel="stylesheet" href="style.css?v=20261130a">
 </head>
 <body>
 <header class="masthead">
@@ -84,6 +84,8 @@
         <dd><code>*こ</code> で上にアクセントの印、<code>(H)</code> で丸囲み、<code>_</code> で何も書かない位置。空白を含む要素は <code>"a b"</code> のように引用符で囲みます。</dd>
         <dt>括弧つき範疇</dt>
         <dd>層の中に <code>[_α</code> や <code>]_ι</code> を置くと、下付きの名前が付いた括弧になります。番号には数えません。<code>[_α=ap</code> のように名前を付けると、<code>link: T1-@ap</code> で音調をその括弧につなげます。</dd>
+        <dt>間隔の基準</dt>
+        <dd>ふつうは要素のいちばん多い層を基準に間隔を決めます。<code>option: base=S</code> と書くと S の層を基準にします。<code>option:</code> の設定はその行より後の図すべてに効きます。</dd>
         <dt>クリックで連結</dt>
         <dd>右の図で要素を 2 つ順にクリックすると、その間の線が 実線、破線、切断、なし の順に切り替わります。</dd>
       </dl>
@@ -179,9 +181,9 @@
   <p>入力した内容はこの端末の中だけで処理され、どこにも送られません。フォントは Google Fonts から読み込みます。<a href="https://github.com/anti-tail/phonologist">ソースコード</a></p>
 </footer>
 
-<script src="engine.js?v=20261127c"></script>
-<script src="vowel.js?v=20261127c"></script>
-<script src="tableau.js?v=20261127c"></script>
-<script src="app.js?v=20261127c"></script>
+<script src="engine.js?v=20261130a"></script>
+<script src="vowel.js?v=20261130a"></script>
+<script src="tableau.js?v=20261130a"></script>
+<script src="app.js?v=20261130a"></script>
 </body>
 </html>
