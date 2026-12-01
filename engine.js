@@ -210,6 +210,16 @@
     lines.forEach((raw, i) => {
       const line = raw.trim();
       if (!line || line.startsWith('#')) return;
+      // ||| starts a new form beside the last one, with nothing drawn between them
+      if (/^(\|{3,}|｜{3,})$/.test(line)) {
+        if (isEmptyFrame(cur)) { cur.arrow = { sym: '', blank: true }; return; }
+        frames.push(cur);
+        const opts = cur.opts;
+        cur = newFrame({ sym: '', blank: true });
+        cur.opts = new Set(opts);
+        cur.lastLine = i;
+        return;
+      }
       if (/^(-{3,}|\/\/)$/.test(line)) {
         if (!isEmptyFrame(cur)) frames.push(cur);
         const opts = cur.opts;
@@ -980,6 +990,7 @@
   function drawOp(o, items, op, x, mid, hits) {
     const x00 = x;
     const S = o.size;
+    if (op && op.blank) return x + S * 2;
     const sym = op && op.sym ? op.sym : '→';
     const cap = op && op.text ? runsOf(op.text) : null;
     const capSize = S * 0.6;
