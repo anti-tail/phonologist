@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link id="font-css" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic&family=BIZ+UDPGothic:wght@400;700&family=BIZ+UDPMincho&family=Charis+SIL:ital@0;1&family=Gentium+Book+Plus:ital@0;1&family=Klee+One&family=Noto+Sans:ital@0;1&family=Noto+Sans+JP:wght@400&family=Noto+Serif:ital@0;1&family=Noto+Serif+JP:wght@400&family=Noto+Sans+Symbols+2&family=Shippori+Mincho&display=swap">
-<link rel="stylesheet" href="style.css?v=20261201a">
+<link rel="stylesheet" href="style.css?v=20261201b">
 </head>
 <body>
 <header class="masthead">
@@ -115,6 +115,8 @@
         <dd>層のあとに <code>tree-below:</code> と書くと、層の下に根を置きます。</dd>
         <dt>消えた節点</dt>
         <dd><code>[.~σ~ a ]</code> のように節点の名前を <code>~</code> で挟むと、斜線を引いて消えた節点として描きます。<code>[.(σ</code> <code>[.~σ~)</code> <code>[.(~F~)</code> のようにフットの括弧を付けることもできます。</dd>
+        <dt>強勢の印</dt>
+        <dd><code>[.*F</code> や <code>*σ</code> のように節点の名前の前に <code>*</code> を付けると、その節点の上にアスタリスクを置きます。主要部を示すのに使います。アスタリスクそのものを名前にするときは <code>\*</code> と書きます。</dd>
         <dt>節点への連結</dt>
         <dd><code>[.AP=ap</code> のように節点に名前を付けると、<code>link: T1-@ap</code> で音調などの層をその節点につなげます。</dd>
       </dl>
@@ -191,9 +193,9 @@
   <p>入力した内容はこの端末の中だけで処理され、どこにも送られません。フォントは Google Fonts から読み込みます。<a href="https://github.com/anti-tail/phonologist">ソースコード</a></p>
 </footer>
 
-<script src="engine.js?v=20261201a"></script>
-<script src="vowel.js?v=20261201a"></script>
-<script src="tableau.js?v=20261201a"></script>
-<script src="app.js?v=20261201a"></script>
+<script src="engine.js?v=20261201b"></script>
+<script src="vowel.js?v=20261201b"></script>
+<script src="tableau.js?v=20261201b"></script>
+<script src="app.js?v=20261201b"></script>
 </body>
 </html>

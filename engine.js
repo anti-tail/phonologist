@@ -134,9 +134,12 @@
 
   // ---------------------------------------------------------------- parse: trees
 
+  // a node name, with "=id" after it; a leading * puts a stress asterisk over the node (\* is a plain asterisk)
   function splitId(s) {
+    let star = false;
+    if (s.length > 1 && s[0] === '*') { star = true; s = s.slice(1); }
     const m = s.match(/^(.*?)(?:=([^=\s]+))?$/);
-    return { label: unesc(m[1]), id: m[2] || '' };
+    return { label: unesc(m[1]), id: m[2] || '', star };
   }
 
   function parseTree(body, line, base) {
@@ -285,7 +288,7 @@
       // a tree on its own: its leaves become the words of a tier under it
       if (c < 0 && r.kind === 'tree') {
         const leaves = leavesOf(r.root);
-        const all = leaves.map((l) => parseElem({ text: l.label || '_', src: l.label ? l.src : null }));
+        const all = leaves.map((l) => parseElem({ text: l.label ? (l.star ? '*' : '') + l.label : '_', src: l.label ? l.src : null }));
         leaves.forEach((l) => { l.label = ''; });
         const t = { name: '葉', line: r.line, all, elems: all.filter((e) => !e.isBracket), fromLeaves: true };
         f.tiers.push(t);
@@ -881,6 +884,14 @@
       // y of a node at height h (centre of its label)
       const yAt = (h) => (r.below ? r.top + leafH + h * level : r.bottom - leafH - h * level);
       const leafBase = r.below ? r.top + nl.asc : r.bottom - nl.desc;
+      // the stress asterisk over a node: the line from above ends on it
+      const nodeStar = (n, top) => {
+        if (!n.star) return;
+        const by = top - S * 0.16 - star.desc;
+        items.push(textItem(n.x - star.w / 2, by, S * 0.75, '*'));
+        const st = by - star.asc - pad * 0.7;
+        if (r.below) n.top = Math.min(n.top, st); else n.top = st;
+      };
       const draw = (n) => {
         if (n.leaf) {
           if (n.label) {
@@ -889,6 +900,7 @@
             if (n.src) hits.push({ kind: 'text', src: n.src, x: li.items[0].x, y: leafBase - li.m.asc, w: li.m.w, h: li.m.asc + li.m.desc });
             const m = li.m;
             n.top = leafBase - m.asc - pad * 0.7; n.bottom = leafBase + m.desc + pad * 0.7;
+            nodeStar(n, leafBase - m.asc);
           } else {
             const e = t.elems[leavesOf(r.root).indexOf(n)];
             n.top = r.below ? elBottom(t, e) : elTop(t, e);
@@ -905,7 +917,8 @@
             if (n.src) hits.push({ kind: 'text', src: n.src, x: li.items[0].x, y: bl - li.m.asc, w: li.m.w, h: li.m.asc + li.m.desc });
             const m = li.m;
             n.top = bl - m.asc - pad * 0.7; n.bottom = bl + m.desc + pad * 0.7;
-          } else { n.top = cy; n.bottom = cy; }
+            nodeStar(n, bl - m.asc);
+          } else { n.top = cy; n.bottom = cy; nodeStar(n, cy); }
           n.children.forEach(draw);
           for (const c of n.children) {
             if (r.below) pushLine(n.x, n.top, c.x, c.bottom, '-', lw);
