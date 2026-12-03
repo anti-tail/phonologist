@@ -174,10 +174,21 @@
       if (!n.children.length) throw new Error('中身のない [ ] があります');
       return n;
     }
-    if (tk(0) !== '[') throw new Error('[ で始めてください');
-    const root = node();
-    if (p < toks.length) throw new Error('] のあとに余分な文字があります');
-    return root;
+    // several trees on one line (with bare leaves between them, if any) stand side by side
+    // under an unseen root that draws nothing
+    const top = [];
+    while (p < toks.length) {
+      if (tk(p) === '[') top.push(node());
+      else if (tk(p) === ']') throw new Error('開く [ のない ] があります');
+      else {
+        const k = p++;
+        const leafTok = tk(k);
+        top.push({ leaf: true, src: srcOf(k, 0), ...(leafTok === '.' || leafTok === '_' ? { label: '', id: '' } : splitId(leafTok)) });
+      }
+    }
+    if (!top.length) throw new Error('樹形の中身がありません');
+    if (top.length === 1 && !top[0].leaf) return top[0];
+    return { children: top, label: '', id: '', forest: true };
   }
 
   function leavesOf(n, out = []) {
@@ -290,6 +301,22 @@
       return -1;
     };
     f.nodes = new Map();
+    // tree lines written one after another, each over part of the same tier, become one row side by side
+    for (let j = 0; j < R.length; j++) {
+      if (R[j].kind !== 'tree') continue;
+      let k = j;
+      while (k + 1 < R.length && R[k + 1].kind === 'tree' && !!R[k + 1].below === !!R[j].below) k++;
+      if (k === j) continue;
+      const c = R[j].below ? tierIdx(j - 1, -1) : tierIdx(k + 1, 1);
+      if (c < 0) continue;
+      const n = f.tiers[c].elems.length;
+      const run = R.slice(j, k + 1);
+      const counts = run.map((r) => leavesOf(r.root).length);
+      if (counts.some((x) => x === n) || counts.reduce((a, b) => a + b, 0) !== n) continue;
+      const kids = [];
+      for (const r of run) { if (r.root.forest) kids.push(...r.root.children); else kids.push(r.root); }
+      R.splice(j, k - j + 1, { kind: 'tree', root: { children: kids, label: '', id: '', forest: true }, below: R[j].below, line: R[j].line });
+    }
     R.forEach((r, j) => {
       if (r.kind === 'tier' || r.kind === 'text') return;
       let c;
@@ -666,7 +693,7 @@
         const rec = (n) => {
           if (n.leaf) { n.h = 0; return; }
           n.children.forEach(rec);
-          n.h = 1 + Math.max(...n.children.map((c) => c.h));
+          n.h = (n.forest ? 0 : 1) + Math.max(...n.children.map((c) => c.h));
           n.x = (n.children[0].x + n.children[n.children.length - 1].x) / 2;
         };
         rec(r.root);
@@ -759,7 +786,8 @@
         r.leafLabels = leafLabels;
         const leafH = leafLabels ? nl.asc + nl.desc : 0;
         r.top = y;
-        r.height = leafH + H * level + (r.root.label ? nl.asc : 0);
+        const topLabel = r.bad ? false : r.root.forest ? r.root.children.some((c) => c.h === H && c.label) : !!r.root.label;
+        r.height = leafH + H * level + (topLabel ? nl.asc : 0);
         y += r.height;
         r.bottom = y;
       }
@@ -930,6 +958,7 @@
             nodeStar(n, bl - m.asc);
           } else { n.top = cy; n.bottom = cy; nodeStar(n, cy); }
           n.children.forEach(draw);
+          if (n.forest) return; // the unseen root of several trees: no lines from it
           for (const c of n.children) {
             if (r.below) pushLine(n.x, n.top, c.x, c.bottom, '-', lw);
             else pushLine(n.x, n.bottom, c.x, c.top, '-', lw);
